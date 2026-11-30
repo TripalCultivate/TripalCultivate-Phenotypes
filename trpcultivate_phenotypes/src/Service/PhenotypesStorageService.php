@@ -52,6 +52,9 @@ class PhenotypesStorageService {
    *   the phenotypic data.
    * - genus: the specific genus corresponding to the project_id.
    *
+   * Other method may add additional context to this property.
+   * - stock_id: the germplasm context used when inserting phenotype.
+   *
    * @var array
    */
   protected array $metadata_context = [];
