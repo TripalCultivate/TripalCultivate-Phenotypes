@@ -65,22 +65,16 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
     // Set database connections.
     $this->chado_connection = $this->createTestSchema(ChadoTestKernelBase::PREPARE_TEST_CHADO);
     $this->drupaldb_connection = $this->container->get('database');
-
-    // Load install file.
-    \Drupal::moduleHandler()->loadInclude('trpcultivate_phenocollect', 'install');
   }
 
   /**
    * Test replicate Chado tables.
-   *
-   * Update: trpcultivate_phenocollect_update_10001()
-   *
-   * @see trpcultivate_phenocollect.install
    */
-  public function testRawPhenotypesStorageHookUpdate() {
+  public function testCreateRawPhenotypesStorage() {
 
-    // Invoke the update hook.
-    trpcultivate_phenocollect_update_10001();
+    // Call module setup service create storage method.
+    $this->container->get('trpcultivate_phenocollect.setup_module_service')
+      ->createRawPhenotypeStorage();
 
     $chado_schema = $this->chado_connection->schema();
 
