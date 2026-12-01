@@ -5,6 +5,7 @@ namespace Drupal\Tests\trpcultivate_phenocollect\Kernel\Services;
 use Drupal\Core\Database\Connection;
 use Drupal\Tests\tripal_chado\Kernel\ChadoTestKernelBase;
 use Drupal\tripal_chado\Database\ChadoConnection;
+use Drupal\trpcultivate_phenocollect\Service\SetupModuleService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
@@ -54,6 +55,13 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
   protected Connection $drupaldb_connection;
 
   /**
+   * Phenotypes collect module setup service.
+   *
+   * @var \Drupal\trpcultivate_phenocollect\Service\SetupModuleService
+   */
+  protected SetupModuleService $service_ModuleSetup;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -65,6 +73,8 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
     // Set database connections.
     $this->chado_connection = $this->createTestSchema(ChadoTestKernelBase::PREPARE_TEST_CHADO);
     $this->drupaldb_connection = $this->container->get('database');
+
+    $this->service_ModuleSetup = $this->container->get('trpcultivate_phenocollect.setup_module_service');
   }
 
   /**
@@ -73,8 +83,7 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
   public function testCreateRawPhenotypesStorage() {
 
     // Call module setup service create storage method.
-    $this->container->get('trpcultivate_phenocollect.setup_module_service')
-      ->createRawPhenotypeStorage();
+    $this->service_ModuleSetup->createRawPhenotypeStorage();
 
     $chado_schema = $this->chado_connection->schema();
 
@@ -114,6 +123,12 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
         'The Drupal table ' . $table . ' does not contain expected table columns.',
       );
     }
+
+    // Check that existing phenotype storage do not have their tables recreated.
+    $this->assertNull(
+      $this->service_ModuleSetup->createRawPhenotypeStorage(),
+      'Phenotypes collect module setup should return NULL if the raw phenotype storage tables are already setup.'
+    );
   }
 
 }

@@ -25,12 +25,5 @@ function trpcultivate_phenocollect_install() {
  */
 function trpcultivate_phenocollect_update_10001() {
 
-  $drupaldb_schema = \Drupal::service('database')->schema();
-
-  $base_table = 'phenotype';
-  $prop_table = $base_table . 'prop';
-
-  if (!$drupaldb_schema->tableExists($base_table) && !$drupaldb_schema->tableExists($prop_table)) {
-    SetupModuleService::createRawPhenotypeStorage();
-  }
+  SetupModuleService::createRawPhenotypeStorage();
 }
