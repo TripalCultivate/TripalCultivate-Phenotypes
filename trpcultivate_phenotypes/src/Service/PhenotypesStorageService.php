@@ -13,8 +13,16 @@ use Drupal\tripal\Services\TripalLogger;
 /**
  * Provides CRUD operation for phenotype and phenotypeprop records.
  *
- * This service manaegs phenotype measurement data and associated passport data
+ * This service manages phenotype measurement data and associated passport data
  * in the Drupal and Chado database schemas.
+ *
+ * NOTE: The importer is expected to perform thorough sanitation and validation
+ * of all rows and columns in the data file before invoking this service. The
+ * INSERT operation methods in this service intentionally perform only basic
+ * validation, mainly checking values are not empty. Since data file processing
+ * involves a significant volume of repetitive operation, these methods are
+ * designed to minimize validation to improve processing efficiency and should
+ * not relied upon as substitute for extensive validation.
  *
  * Definitions:
  * - raw - refers to unpublished phenotype data.
@@ -25,7 +33,7 @@ class PhenotypesStorageService {
   /**
    * Database connection reference based on phenotype context.
    *
-   * Phenotype Context - database connection:
+   * Phenotype context: database connection:
    * - raw: public (Drupal database connection).
    * - analyzed: chado (Chado database connection).
    *
@@ -34,25 +42,23 @@ class PhenotypesStorageService {
   private Connection $database_connection;
 
   /**
-   * Phenotypes data type context.
+   * Phenotype context.
    *
-   * Operations on phenotypes will be restricted to data type context raw or
-   * analyzed phenotype.
+   * Operations on phenotypes will be restricted to raw or analyzed phenotypes.
    *
    * @var string|null
    */
   protected string|null $phenotype_context = NULL;
 
   /**
-   * Phenotypes metadata context.
+   * Phenotype metadata context.
    *
    * An associative array containing metadata used to identify and associate
    * the phenotypic data with its corresponding experiment. The following keys
    * are expected:
    * - project_id: the project_id of the project (experiment) associated with
    *   the phenotypic data.
-   * - stock_id: the germplasm context used when inserting into phenotype table.
-   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::insertMeasurementData()
+   * - stock_id: the germplasm ID used when inserting into phenotype table.
    *
    * @var array
    */
@@ -62,7 +68,7 @@ class PhenotypesStorageService {
    * Stores column headers mapped to their corresponding term ID or trait combo.
    *
    * This property must be populated before the phenotype INSERT operation to
-   * ensure that each column header can be correctly resolved to is term ID or
+   * ensure that each column header can be correctly resolved to its term ID or
    * trait attr_id, assay_id, and unit_id combination.
    * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveColumnHeaders()
    *
@@ -78,14 +84,14 @@ class PhenotypesStorageService {
   public const PHENOTYPE_TABLE = 'phenotype';
 
   /**
-   * The table name that contains phenotypes property (passport data).
+   * The table name that contains phenotype properties (passport data).
    *
    * @var string
    */
   public const PHENOTYPEPROP_TABLE = 'phenotypeprop';
 
   /**
-   * Phenotype data type key to module mapping.
+   * Phenotype context to module mapping.
    *
    * @var array
    */
@@ -111,10 +117,10 @@ class PhenotypesStorageService {
    * - replicate (replicate) aka: Replicate
    * - Timepoint (experiment_timepoint) aka: Timepoint
    * - treatment (experiment_treatment) aka: Treatment
+   * @see Drupal\trpcultivate_phenotypes\config\trpcultivate_phenotypes.settings.yml
    *
    * Exactly seven items make up the passport data columns. The order of the
    * items is critical and must be preserved exactly as specified.
-   * @see Drupal\trpcultivate_phenotypes\config\trpcultivate_phenotypes.settings.yml
    *
    * @var array
    */
@@ -176,10 +182,9 @@ class PhenotypesStorageService {
   /**
    * Set the phenotype context and associated database connection.
    *
-   * This context is used to restrict all operations so that only
-   * records belonging to the specified phenotype and metadata contexts can be
-   * accessed, retrieved or modified. In addition, it determines which database
-   * housing relevant phenotype relations to use.
+   * This context is used to restrict all operations so that only records
+   * belonging to the specified phenotype and metadata contexts can be accessed,
+   * retrieved or modified.
    *
    * Phenotype Context - database connection:
    * - raw: public (Drupal database connection).
@@ -195,8 +200,6 @@ class PhenotypesStorageService {
    *   - A string (string) value corresponding to the project name.
    *   Both int and string forms reference a field from the same Chado
    *   'projects' table.
-   * @param string $genus
-   *   The specific genus corresponding to the project_id.
    *
    * @throws \Exception
    *   - If corresponding module of a data type is not installed/enabled module.
@@ -245,7 +248,7 @@ class PhenotypesStorageService {
    *
    * - The top level key represents the target phenotype storage table where the
    *   resolved term will be referenced.
-   * - Each value in an associative array keyed by an index (0-based) number
+   * - Each value in an associative array is keyed by an index (0-based) number
    *   corresponding to the header's position in the header row.
    * - Each entry maps the column header to its resolved value:
    *   - Passport data headers: the corresponding term ID.
@@ -268,6 +271,7 @@ class PhenotypesStorageService {
    *
    * @throws \InvalidArgumentException
    *   - If header row provided is empty.
+   *   - The genus is not recognized (if provided).
    */
   public function resolveColumnHeaders(array $column_headers, string|null $genus = NULL): void {
 
@@ -287,7 +291,17 @@ class PhenotypesStorageService {
     $genus_context = (is_null($genus) && count($project_genus) == 1)
       ? reset($project_genus) : $genus;
 
+    if (!in_array($genus_context)) {
+      throw new \InvalidArgumentException(
+        sprintf(
+          'Unsupported genus: %s genus provided is not configured for use with the experiment.',
+          $genus_context
+        )
+      );
+    }
+
     $this->service_PhenoCombo->setExperiment($this->metadata_context['project_id']);
+    // @TODO: uncomment with dependent PRs gbug276 and G272.
     // $this->service_PhenoCombo->setGenus($genus_context);
 
     $passport_data_count = count(self::PASSPORT_DATA_CONFIG_NAMES);
@@ -324,14 +338,41 @@ class PhenotypesStorageService {
   }
 
   /**
-   * Insert a single row of phenotypic data into the database.
+   * Resolve which database connection to reference for a phenotype context.
    *
-   * Data row contains values corresponding to the column headers (label)
-   * previously resolved through resolveHeaderRow(). The first seven label
-   * items are passport data, while the remaining columns contain phenotype
-   * measurement values.
+   * Phenotype Context - database connection:
+   * - raw: public (Drupal database connection).
+   * - analyzed: chado (Chado database connection).
    *
-   * This method requires setPhenotypeContext() and resolveHeaderRowLabes() to
+   * @return \Drupal\Core\Database\Connection
+   *   Database connection corresponding to the phenotype context set.
+   */
+  public function resolveDatabaseConnection(): Connection  {
+
+    $this->ensurePhenotypeContextIsSet();
+
+    switch ($this->phenotype_context) {
+
+      case 'raw':
+        $this->database_connection = $this->drupaldb_connection;
+        break;
+
+      case 'analyzed':
+        $this->database_connection = $this->chado_connection;
+        break;
+    }
+
+    return $this->database_connection;
+  }
+
+  /**
+   * Insert a single row or line of phenotypic data.
+   *
+   * Data row contains values corresponding to the column headers previously
+   * resolved through resolveColumnHeaders(). The first seven items are passport
+   * data, while the remaining columns contain phenotype measurement values.
+   *
+   * This method requires setPhenotypeContext() and resolveColumnHeaders() to
    * be called beforehand.
    * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::setPhenotypeContext()
    * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveColumnHeaders()
@@ -339,10 +380,11 @@ class PhenotypesStorageService {
    * It is recommended to execute this method within an active database
    * transaction to maintain data integrity and allow database rollback if the
    * insert operation fails.
+   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveDatabaseConnection()
    *
    * @param array $data_row
-   *   An indexed array containing the passport and measurement values for a
-   *   single data row, excluding the header row (first row in the data file).
+   *   An indexed array containing the passport data and measurement values for
+   *   a single data row, excluding the header row (first row in the data file).
    */
   public function insertPhenotypeRow(array $data_row): void {
 
@@ -354,6 +396,8 @@ class PhenotypesStorageService {
     $this->ensureColumnHeadersAreResolved();
 
     $config_names_count = count(self::PASSPORT_DATA_CONFIG_NAMES);
+    // Each item inserted may add context. This creates a copy of the orignial
+    // metadata context to allow each item to start with a base context.
     $cache_metadata_context = $this->metadata_context;
 
     foreach ($data_row as $index => $raw_value) {
@@ -375,7 +419,7 @@ class PhenotypesStorageService {
       $measurement = $this->resolved_column_headers[self::PHENOTYPE_TABLE][$index];
       $phenotype_id = $this->insertMeasurementData($measurement, $raw_value);
 
-      // Restore metadata context and free up any resolved values for next item.
+      // Restore metadata context and free up context added for next item.
       $this->metadata_context = $cache_metadata_context;
 
       // Create phenotype properties. Insert passport data items.
@@ -443,8 +487,8 @@ class PhenotypesStorageService {
    *   record in phenotype table.
    *   @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::insertPhenotypeRow()
    * @param array $data_row
-   *   An indexed array of phenotypic/measurement values representing a single
-   *   row in the data file, excluding the first row (index 0, column headers).
+   *   An indexed array containing the passport data and measurement values for
+   *   a single data row, excluding the header row (first row in the data file).
    *   @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::insertPhenotypeRow()
    *
    * @throws \InvalidArgumentException
@@ -480,27 +524,6 @@ class PhenotypesStorageService {
   }
 
   /**
-   * Resolve which database connection to reference for a phenotype context.
-   *
-   * Phenotype Context - database connection:
-   * - raw: public (Drupal database connection).
-   * - analyzed: chado (Chado database connection).
-   */
-  private function resolveDatabaseConnection(): void {
-
-    switch ($this->phenotype_context) {
-
-      case 'raw':
-        $this->database_connection = $this->drupaldb_connection;
-        break;
-
-      case 'analyzed':
-        $this->database_connection = $this->chado_connection;
-        break;
-    }
-  }
-
-  /**
    * Ensures that phenotype context has been set.
    * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::setPhenotypeContext()
    */
@@ -525,7 +548,7 @@ class PhenotypesStorageService {
 
     if (empty($this->resolved_column_headers)) {
       throw new \Exception(
-        'Unresolved pheno combo labels. Run resolveColumnHeader(HEADER ROW) before insering phenotypic data row.'
+        'Unresolved column headers. Run resolveColumnHeaders(HEADER ROW) before insering phenotypic data row.'
       );
     }
   }
@@ -546,8 +569,8 @@ class PhenotypesStorageService {
    *   The corresponding raw value for a passport data column header.
    *
    * @return int|string
-   *   The resolved database reference id number of the raw value or the same
-   *   value if a configuration name has no defined value resolver logic.
+   *   The resolved database reference ID number of the raw value or the same
+   *   value if a configuration name has not defined value resolver logic.
    *
    * @throws \Exception
    *   - If germplasm_name failed to resolve to a stock_id.
