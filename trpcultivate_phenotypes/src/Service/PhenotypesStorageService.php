@@ -59,15 +59,16 @@ class PhenotypesStorageService {
   protected array $metadata_context = [];
 
   /**
-   * Passport data configuration name to configuration value (id) mapping.
+   * Stores column headers mapped to their corresponding term ID or trait combo.
    *
-   * This property must be resolved before INSERT phenotype operation to resolve
-   * labels in header rows into trait-method-unit combinations.
-   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveHeaderRow()
+   * This property must be populated before the phenotype INSERT operation to
+   * ensure that each column header can be correctly resolved to is term ID or
+   * trait attr_id, assay_id, and unit_id combination.
+   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveColumnHeaders()
    *
    * @var array
    */
-  public readonly array $resolved_columns;
+  public readonly array $resolved_column_headers;
 
   /**
    * The table name that contains phenotypes.
@@ -237,32 +238,44 @@ class PhenotypesStorageService {
   }
 
   /**
-   * Resolve PhenoCombo labels.
+   * Resolve column headers into their corresponding term id or trait combo.
    *
-   * This sets the property 'resolved_labels' with an associative array keyed by
-   * the index position (0-based) in the header row. The value is an associative
-   * array keyed by the corresponding header label, with the value containing
-   * the resolved trait-method-unit combo represented by attr_id, assay_id, and
-   * unit_id database reference IDs.
+   * This method populates the 'resolved_column_headers' property with an
+   * associative array structured as follows:
    *
-   * @param array $header_row
-   *   An array containing phenotypic trait names (column headers). The first
-   *   row in the data file (index 0).
+   * - The top level key represents the target phenotype storage table where the
+   *   resolved term will be referenced.
+   * - Each value in an associative array keyed by an index (0-based) number
+   *   corresponding to the header's position in the header row.
+   * - Each entry maps the column header to its resolved value:
+   *   - Passport data headers: the corresponding term ID.
+   *   - PhenoCombo labels: the corresponding trait-method-unit combo or the
+   *     attr_id, assay_id, and unit_id combination.
+   *
+   * This mehod requires setPhenotypeContext() to be called beforehand. It must
+   * be executed after the header row of the data file has been identified and
+   * before any phenotype INSERT operation.
+   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::ensureColumnHeadersAreResolved()
+   *
+   * @param array $column_headers
+   *   Array of individual column header (already split into elements) and keyed
+   *   (0-based) by index number that corresponds to its position in the header
+   *   row (the first row or line in the data file).
    * @param string genus
-   *   A genus that is configured with the experiment context that will help
-   *   resolve PhenoCombo labels. This is optional if not provided it will
-   *   use the default genus of the experiment.
+   *   The genus associated with the experiment context used to resolve each
+   *   column header (as PhenoCombo label). If omitted, the default genus will
+   *   be used.
    *
    * @throws \InvalidArgumentException
    *   - If header row provided is empty.
    */
-  public function resolveHeaderRow(array $header_row, string|null $genus = NULL): void {
+  public function resolveColumnHeaders(array $column_headers, string|null $genus = NULL): void {
 
     $this->ensurePhenotypeContextIsSet();
 
-    if (empty($header_row)) {
+    if (empty($column_headers)) {
       throw new \InvalidArgumentException(
-        'Failed to resolve header labels: the header row provided is empty.'
+        'Failed to resolve column headers: the column header array provided is empty.'
       );
     }
 
@@ -279,12 +292,12 @@ class PhenotypesStorageService {
 
     $passport_data_count = count(self::PASSPORT_DATA_CONFIG_NAMES);
     $passport_data_headers = [];
-    $column_header_labels = [];
+    $measurement_labels = [];
 
     foreach ($header_row as $index => $column) {
       $column = trim($column);
 
-      // Resolve passport data header to configuration term id.
+      // Resolve passport data header to their configuration term id.
       if ($index < $passport_data_count) {
         $term = self::PASSPORT_DATA_CONFIG_NAMES[$index];
         $passport_data_headers[$index][$column] = $this->service_Terms->getTermId($term);
@@ -292,11 +305,11 @@ class PhenotypesStorageService {
         continue;
       }
 
-      // Resolve measurement label to PhenoCOmbo trait-method-unit combo.
+      // Resolve measurement labels to their PhenoCOmbo trait-method-unit combo.
       $pheno_combo = $this->service_PhenoCombo->getExperimentPhenoCombo($column);
 
       if ($pheno_combo) {
-        $column_header_labels[$index][$column] = [
+        $measurement_labels[$index][$column] = [
           'attr_id' => $pheno_combo->attr_id,
           'assay_id' => $pheno_combo->assay_id,
           'unit_id' => $pheno_combo->unit_id,
@@ -304,8 +317,8 @@ class PhenotypesStorageService {
       }
     }
 
-    $this->resolved_labels = [
-      self::PHENOTYPE_TABLE => $column_header_labels,
+    $this->resolved_column_headers = [
+      self::PHENOTYPE_TABLE => $measurement_labels,
       self::PHENOTYPEPROP_TABLE => $passport_data_headers,
     ];
   }
@@ -321,7 +334,7 @@ class PhenotypesStorageService {
    * This method requires setPhenotypeContext() and resolveHeaderRowLabes() to
    * be called beforehand.
    * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::setPhenotypeContext()
-   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveHeaderRow()
+   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveColumnHeaders()
    *
    * It is recommended to execute this method within an active database
    * transaction to maintain data integrity and allow database rollback if the
@@ -338,13 +351,15 @@ class PhenotypesStorageService {
     }
 
     $this->ensurePhenotypeContextIsSet();
-    $this->ensureHeaderRowLabelsAreResolved();
+    $this->ensureColumnHeadersAreResolved();
 
     $config_names_count = count(self::PASSPORT_DATA_CONFIG_NAMES);
     $cache_metadata_context = $this->metadata_context;
 
     foreach ($data_row as $index => $raw_value) {
-      // First seven columns are passport data.
+
+      // First seven columns are passport data. Pass each value to passport data
+      // value resolver to resolve to its corresponding database reference ID.
       if ($index < $config_names_count) {
         $config_name = self::PASSPORT_DATA_CONFIG_NAMES[$index];
         $value = $this->resolvePassportDataValue($config_name, $raw_value);
@@ -357,11 +372,8 @@ class PhenotypesStorageService {
       }
 
       // The rest of the data points are phenotypic measurements.
-      $label = array_key_first($this->resolved_labels[$index]);
-      $phenotype_id = $this->insertMeasurementData(
-        $this->resolved_labels[$index][$label],
-        $raw_value
-      );
+      $measurement = $this->resolved_column_headers[self::PHENOTYPE_TABLE][$index];
+      $phenotype_id = $this->insertMeasurementData($measurement, $raw_value);
 
       // Restore metadata context and free up any resolved values for next item.
       $this->metadata_context = $cache_metadata_context;
@@ -378,7 +390,7 @@ class PhenotypesStorageService {
    *   The trait-method-unit combination corresponding to the phenotype table's
    *   attr_id, assay_id, and unit_id columns. This represents the resolved
    *   PhenoCombo label provided in the header row for each data entry.
-   *   @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveHeaderRow()
+   *   @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveColumnHeaders()
    *   @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::insertPhenotypeRow()
    * @param int|string $value
    *   The value for the corresponding column header.
@@ -391,15 +403,18 @@ class PhenotypesStorageService {
    */
   private function insertMeasurementData(array $measurement, int|string $value): int {
 
+    $label = array_key_first($measurement);
+    $trait_method_unit = $measurement[$label];
+
     if (empty($measurement)) {
       throw new \InvalidArgumentException(
-        'Failed to insert measurement: unrecognized PhenoCombo label used.'
+        'Failed to insert measurement: the measurement provided is empty.'
       );
     }
 
     $phenotype_id = $this->database_connection->insert(self::PHENOTYPE_TABLE)
       ->fields(
-        $measurement +
+        $trait_method_unit +
         $this->metadata_context +
         [
           'uniquename' => $this->service_uuid->generate(),
@@ -408,6 +423,15 @@ class PhenotypesStorageService {
       )
       ->execute();
 
+    if (!$phenotype_id) {
+      throw new \Exception(
+        sprintf(
+          'Failed to insert measurement: database error occured while inserting %s: %s.',
+          $label, (string) $value
+        )
+      );
+    }
+
     return (int) $phenotype_id;
   }
 
@@ -415,7 +439,8 @@ class PhenotypesStorageService {
    * Insert passport data into phenotypeprop table.
    *
    * @param int $phenotype_id
-   *   The phenotype_id generated when inserting the measurement record.
+   *   The phenotype_id generated after a successful insert of a measurement
+   *   record in phenotype table.
    *   @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::insertPhenotypeRow()
    * @param array $data_row
    *   An indexed array of phenotypic/measurement values representing a single
@@ -423,21 +448,9 @@ class PhenotypesStorageService {
    *   @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::insertPhenotypeRow()
    *
    * @throws \InvalidArgumentException
-   *   - If invalid phenotype_id.
    *   - If data row provided is empty.
    */
   private function insertPassportData(int $phenotype_id, array $data_row): void {
-
-    // Ensure there is phenotype_id when calling this method.
-    if ($phenotype_id < 1) {
-      throw new \InvalidArgumentException(
-        sprintf(
-          'Failed to create phenotype property: the phenotype_id is invalid or does not exist.
-          Ensure that the corresponding measurement data has been inserted before calling %s.',
-          get_class($this)
-        )
-      );
-    }
 
     if (empty($data_row)) {
       throw new \InvalidArgumentException(
@@ -457,7 +470,7 @@ class PhenotypesStorageService {
       }
 
       $insert_passportdata->values([
-        $this->resolved_labels[$index][$config_name]['attr_id'],
+        $this->resolved_column_headers[self::PHENOTYPEPROP_TABLE][$index][$config_name],
         $data_row[$index],
         $phenotype_id,
       ]);
@@ -505,14 +518,14 @@ class PhenotypesStorageService {
   }
 
   /**
-   * Ensures that PhenoCombo labels have been resolved.
-   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveHeaderRow()
+   * Ensures that the column headers are resolved.
+   * @see Drupal\trpcultivate_phenotypes\Service\PhenotypeStorageService::resolveColumnHeader()
    */
-  protected function ensureHeaderRowLabelsAreResolved(): void {
+  protected function ensureColumnHeadersAreResolved(): void {
 
-    if (empty($this->resolved_labels)) {
+    if (empty($this->resolved_column_headers)) {
       throw new \Exception(
-        'Unresolved pheno combo labels. Run resolveHeaderRow(HEADER ROW) before insering phenotypic data row.'
+        'Unresolved pheno combo labels. Run resolveColumnHeader(HEADER ROW) before insering phenotypic data row.'
       );
     }
   }
