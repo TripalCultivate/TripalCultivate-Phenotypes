@@ -291,7 +291,7 @@ class PhenotypesStorageService {
     $genus_context = (is_null($genus) && count($project_genus) == 1)
       ? reset($project_genus) : $genus;
 
-    if (!in_array($genus_context)) {
+    if (!in_array($genus_context, $project_genus)) {
       throw new \InvalidArgumentException(
         sprintf(
           'Unsupported genus: %s genus provided is not configured for use with the experiment.',
@@ -308,13 +308,13 @@ class PhenotypesStorageService {
     $passport_data_headers = [];
     $measurement_labels = [];
 
-    foreach ($header_row as $index => $column) {
+    foreach ($column_headers as $index => $column) {
       $column = trim($column);
 
       // Resolve passport data header to their configuration term id.
       if ($index < $passport_data_count) {
         $term = self::PASSPORT_DATA_CONFIG_NAMES[$index];
-        $passport_data_headers[$index][$column] = $this->service_Terms->getTermId($term);
+        $passport_data_headers[$index][$term] = $this->service_Terms->getTermId($term);
 
         continue;
       }
