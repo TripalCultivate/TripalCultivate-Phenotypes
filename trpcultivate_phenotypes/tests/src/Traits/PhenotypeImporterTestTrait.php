@@ -129,17 +129,18 @@ trait PhenotypeImporterTestTrait {
 
     $reference = [
       'data_collector',
-      'entry',
+      'sample_entry',
       'genus',
-      'location',
-      'name',
+      'experiment_group',
+      'germplasm_name',
       'experiment_container',
       'unit_to_method_relationship_type',
       'method_to_trait_relationship_type',
       'trait_to_synonym_relationship_type',
       'unit_type',
       'experiment_replicate',
-      'experiment_year',
+      'experiment_timepoint',
+      'experiment_treatment',
     ];
     foreach ($reference as $key) {
       // Ensure the key exists in terms.
