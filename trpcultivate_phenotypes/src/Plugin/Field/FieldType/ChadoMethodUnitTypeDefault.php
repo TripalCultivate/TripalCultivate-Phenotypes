@@ -21,7 +21,7 @@ use Drupal\tripal_chado\TripalStorage\ChadoTextStoragePropertyType;
   id: 'chado_methodunit_type_default',
   category: 'tripal_chado',
   label: new TranslatableMarkup('Chado Method Unit'),
-  description: new TranslatableMarkup('Add a mehtod and a unit associated with the trait.'),
+  description: new TranslatableMarkup('Add a method and a unit associated with the trait.'),
   default_widget: 'chado_methodunit_widget_default',
   default_formatter: 'chado_methodunit_formatter_default',
 )]

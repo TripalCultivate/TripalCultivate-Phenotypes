@@ -5,7 +5,7 @@ content_types:
 
     -   label: Phenotypic Trait
         term: "NCIT:C85496"
-        help_text: 'Use the phenotypic trait page for describing observable or measurable variants of an organisms characteristics (e.g. plant height, nutrient composition). These pages should only be created through publishing after importing traits.'
+        help_text: "Use the phenotypic trait page for describing observable or measurable variants of an organism's characteristics (e.g. plant height, nutrient composition). These pages should only be created through publishing after importing traits."
         category: Genetic
         id: trait
         title_format: "[trait_name]"
