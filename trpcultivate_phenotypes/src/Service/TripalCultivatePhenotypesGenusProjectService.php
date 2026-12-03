@@ -140,6 +140,14 @@ class TripalCultivatePhenotypesGenusProjectService {
     $genus_project = [];
 
     if ($project > 0) {
+
+      if (!$this->sysvar_genusontology) {
+        // If a project has no genus configured yet, this system variable is
+        // null and should return an empty array to indicate genus has not been
+        // set for the project.
+        return [];
+      }
+
       $sysvar_genus = array_keys($this->sysvar_genusontology);
       $active_genus = array_map(function ($g) {
         return strtolower(str_replace('_', ' ', $g));
