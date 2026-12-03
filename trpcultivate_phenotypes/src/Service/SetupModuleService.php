@@ -173,6 +173,22 @@ class SetupModuleService {
     // non-passport term.
     $term_service->loadTerms();
     $term_service->saveTermConfigValues($cache_config_value);
+
+    // Remove traces of legacy terms.
+    $config = \Drupal::configFactory()
+      ->getEditable('trpcultivate_phenotypes.settings');
+
+    foreach ([
+      'entry',
+      'location',
+      'name',
+      'experiment_year',
+    ] as $legacy_terms) {
+
+      $config
+        ->clear('trpcultivate.ontology.terms.' . $legacy_terms)
+        ->save(TRUE);
+    }
   }
 
 }
