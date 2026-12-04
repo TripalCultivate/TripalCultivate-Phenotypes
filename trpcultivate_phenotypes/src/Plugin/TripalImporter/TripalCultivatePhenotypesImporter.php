@@ -169,7 +169,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   /**
    * Form elements that make up the importer launchpad.
    */
-  public function buildImporterLaunchpad(array &$form, FormStateInterface $form_state, bool $file_upload_access) {
+  private function buildImporterLaunchpad(array &$form, FormStateInterface &$form_state, bool $file_upload_access) {
 
     $main_wrapper = 'main_wrapper';
     $form[$main_wrapper] = [
@@ -178,7 +178,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       'content' => [
         'help_container' => [
           '#type' => 'container',
-          '#attributes' => ['style' => 'text-align: right'],
+          '#attributes' => ['style' => 'margin: 0 0 20px 0; text-align: right'],
           'content' => [
             'help_link' => [
               '#type' => 'link',
@@ -198,23 +198,24 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     ];
 
     // Container for metadata fields.
-    $metadata_wrapper = 'metadata_wrapper';
-    $form[$main_wrapper][$metadata_wrapper] = [
+    $metadata_container = 'metadata_container';
+    $form[$main_wrapper][$metadata_container] = [
       '#type' => 'container',
       '#attributes' => [
-        'style' => 'margin: 20px 0 0 0; display: flex; border: 1px solid var(--gin-border-color); border-radius: var(--gin-border-m); padding: var(--gin-spacing-m);',
+        'style' => 'position: relative; border: 1px solid var(--gin-border-color); border-radius: var(--gin-border-m); padding: var(--gin-spacing-m);',
       ],
     ];
 
-    $form[$main_wrapper][$metadata_wrapper]['project'] = [
+    $form[$main_wrapper][$metadata_container]['project'] = [
       '#type' => 'textfield',
       '#title' => 'Research Experiment and Genus <i class="fa-regular fa-circle-question"></i>',
       '#required' => TRUE,
       '#attributes' => [
         'title' => 'Enter the name of the research experiment your data was generated as part of.',
-        'placeholder' => 'Research Experiment Name ',
+        'placeholder' => 'Research Experiment e.g., Nitrogen Fixing Field Trial',
         'onClick' => 'this.select()',
         'autofocus' => 'autofocus',
+        'style' => 'width: 80%;'
       ],
       '#autocomplete_route_name' => 'tripal_chado.generic_autocomplete',
       '#autocomplete_route_parameters' => [
@@ -226,8 +227,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         'property_table' => 'project',
       ],
       '#ajax' => [
-        'callback' => [$this, 'updateGenus'],
-        'wrapper' => 'tcp-' . $metadata_wrapper,
+        'callback' => [$this, 'populateGenusField'],
+        'wrapper' => 'tcp-' . $main_wrapper,
         'event' => 'autocompleteclose',
         'disable-refocus' => TRUE,
         'speed' => 'slow',
@@ -239,13 +240,33 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       ],
     ];
 
-    $form[$main_wrapper][$metadata_wrapper]['genus'] = [
+    // Genus select field:
+    // Populate the genus field with genus configured for the experiment.
+    $genus_options = [];
+    $project = $form_state->getValue('project', '');
+
+    if ($project) {
+      $genus_options = ['Lens' => 'Lens'];
+    }
+
+    // Field wrapper for genus select element.
+    $form[$main_wrapper][$metadata_container]['genus_wrapper'] = [
+      '#type' => 'container',
+      '#attributes' => [
+        'style' => 'width: 20%; position: absolute; right: var(--gin-spacing-m); top: 34%;',
+      ],
+    ];
+
+    $form[$main_wrapper][$metadata_container]['genus_wrapper']['genus'] = [
       '#type' => 'select',
-      '#title' => '&nbsp;',
-      '#options' => [0 => 'Select Genus', 'Triticum' => 'Triticum', 'Lens' => 'Lens',],
+      '#title' => 'Select a Genus',
+      '#title_display' => 'invisible',
+      '#options' => $genus_options,
+      '#empty_option' => 'Select a Genus',
+      '#attributes' => ['style' => 'width: 100%'],
       '#ajax' => [
-        'callback' => [$this, 'updatePanels'],
-        'wrapper' => 'tcp-' . str_replace('_', '-', $panel_wrapper),
+        'callback' => [$this, 'buildPreLaunchPanels'],
+        'wrapper' => 'tcp-',
         'event' => 'change',
         'disable-refocus' => TRUE,
         'speed' => 'slow',
@@ -261,6 +282,20 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         ],
       ],
     ];
+
+    // Container for column header window and pre-launch check panel.
+    $prelaunch_details = 'prelaunch_details';
+    $form[$main_wrapper][$prelaunch_details]['template_file_panel'] = [
+      '#type' => 'details',
+      '#title' => 'Data Collection Template File',
+      '#open' => FALSE,
+    ];
+
+    $form[$main_wrapper][$prelaunch_details]['prelaunch_panel'] = [
+      '#type' => 'details',
+      '#title' => 'Upload Phenotypes',
+      '#open' => FALSE,
+    ];
   }
 
   /**
@@ -268,6 +303,22 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function buildImporterPreuploadPage(array &$form) {
     dpm('preupload');
+  }
+
+  /**
+   * AJAX callback: update and referesh launchpad to populate genus field.
+   */
+  public function populateGenusField(array &$form, FormStateInterface $form_state) {
+
+    return $form['main_wrapper'];
+  }
+
+  /**
+   * AJAX callback: update and referesh launchpad to populate genus field.
+   */
+  public function buildPreLaunchPanels(array &$form, FormStateInterface $form_state) {
+
+    return $form['main_wrapper'];
   }
 
 }
