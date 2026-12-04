@@ -6,6 +6,7 @@ use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Messenger\Messenger;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\Core\Url;
 use Drupal\tripal\Services\TripalFileRetriever;
 use Drupal\tripal\Services\TripalLogger;
 use Drupal\tripal\TripalBackendPublish\PluginManager\TripalBackendPublishManager;
@@ -114,26 +115,29 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function form($form, &$form_state) {
 
+    // REMOVE ON FINAL VERSION:
+    $form['#cache']['max-age'] = 0;
+
     $form = parent::form($form, $form_state);
 
     $request = $this->service_RequestStack->getCurrentRequest();
     $context = $request->query->get('context', NULL);
     $file_upload_access = TRUE;
 
-    // Launchpad - has no context.
+    // Launchpad - has no metadata context.
     if (is_null($context) || empty($context)) {
-      $this->buildImporterLaunchpad($form, $form_state);
-      $upload_access = FALSE;
+      $file_upload_access = FALSE;
+      $this->buildImporterLaunchpad($form, $form_state, $file_upload_access);
     }
 
     // Pre-upload check.
     $preupload = $request->query->get('preupload', NULL);
     if ($preupload === 'yes') {
       $this->buildImporterPreuploadPage($form);
-      $upload_access = FALSE;
+      $file_upload_access = FALSE;
     }
 
-    // File upload - has context.
+    // File upload - has metadata context.
     $form['advanced']['#access'] = $file_upload_access;
     $form['file']['#access'] = $file_upload_access;
 
@@ -165,8 +169,98 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   /**
    * Form elements that make up the importer launchpad.
    */
-  public function buildImporterLaunchpad(array &$form, FormStateInterface $form_state) {
-    dpm('launchpad');
+  public function buildImporterLaunchpad(array &$form, FormStateInterface $form_state, bool $file_upload_access) {
+
+    $main_wrapper = 'main_wrapper';
+    $form[$main_wrapper] = [
+      '#type' => 'container',
+      '#attributes' => ['id' => 'tcp-' . $main_wrapper],
+      'content' => [
+        'help_container' => [
+          '#type' => 'container',
+          '#attributes' => ['style' => 'text-align: right'],
+          'content' => [
+            'help_link' => [
+              '#type' => 'link',
+              '#title' => 'Need Help',
+              '#url' => Url::fromRoute('<front>'),
+            ],
+            'help_icon' => [
+              '#type' => 'html_tag',
+              '#tag' => 'i',
+              '#attributes' => [
+                'class' => ['fa-solid', 'fa-circle-question', 'fa-lg'],
+              ],
+            ],
+          ],
+        ],
+      ]
+    ];
+
+    // Container for metadata fields.
+    $metadata_wrapper = 'metadata_wrapper';
+    $form[$main_wrapper][$metadata_wrapper] = [
+      '#type' => 'container',
+      '#attributes' => [
+        'style' => 'margin: 20px 0 0 0; display: flex; border: 1px solid var(--gin-border-color); border-radius: var(--gin-border-m); padding: var(--gin-spacing-m);',
+      ],
+    ];
+
+    $form[$main_wrapper][$metadata_wrapper]['project'] = [
+      '#type' => 'textfield',
+      '#title' => 'Research Experiment and Genus <i class="fa-regular fa-circle-question"></i>',
+      '#required' => TRUE,
+      '#attributes' => [
+        'title' => 'Enter the name of the research experiment your data was generated as part of.',
+        'placeholder' => 'Research Experiment Name ',
+        'onClick' => 'this.select()',
+        'autofocus' => 'autofocus',
+      ],
+      '#autocomplete_route_name' => 'tripal_chado.generic_autocomplete',
+      '#autocomplete_route_parameters' => [
+        'type_id' => 0,
+        'match_limit' => 5,
+        'base_table' => 'project',
+        'column_name' => 'name',
+        'type_column' => 'x',
+        'property_table' => 'project',
+      ],
+      '#ajax' => [
+        'callback' => [$this, 'updateGenus'],
+        'wrapper' => 'tcp-' . $metadata_wrapper,
+        'event' => 'autocompleteclose',
+        'disable-refocus' => TRUE,
+        'speed' => 'slow',
+        'effect' => 'none',
+        'progress' => [
+          'type' => 'fullscreen',
+          'message' => '',
+        ]
+      ],
+    ];
+
+    $form[$main_wrapper][$metadata_wrapper]['genus'] = [
+      '#type' => 'select',
+      '#title' => '&nbsp;',
+      '#options' => [0 => 'Select Genus', 'Triticum' => 'Triticum', 'Lens' => 'Lens',],
+      '#ajax' => [
+        'callback' => [$this, 'updatePanels'],
+        'wrapper' => 'tcp-' . str_replace('_', '-', $panel_wrapper),
+        'event' => 'change',
+        'disable-refocus' => TRUE,
+        'speed' => 'slow',
+        'effect' => 'none',
+        'progress' => [
+          'type' => 'fullscreen',
+          'message' => '',
+        ]
+      ],
+      '#states' => [
+        'disabled' => [
+          ':input[name="project"]' => ['value' => ''],
+        ],
+      ],
+    ];
   }
 
   /**
