@@ -294,7 +294,12 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $form[$main_wrapper][$prelaunch_details]['prelaunch_panel'] = [
       '#type' => 'details',
       '#title' => 'Upload Phenotypes',
-      '#open' => FALSE,
+      '#open' => TRUE,
+      'content' => [
+        'template' => [
+          '#markup' => 'Please enter a research experiment and a genus.',
+        ],
+      ],
     ];
   }
 
@@ -302,6 +307,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * Page that make up the pre-upload file readiness check.
    */
   public function buildImporterPreuploadPage(array &$form) {
+
     dpm('preupload');
   }
 
@@ -314,7 +320,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   }
 
   /**
-   * AJAX callback: update and referesh launchpad to populate genus field.
+   * AJAX callback: update and referesh launchpad to build upload panels.
    */
   public function buildPreLaunchPanels(array &$form, FormStateInterface $form_state) {
 
