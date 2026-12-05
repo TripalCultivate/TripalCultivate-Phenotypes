@@ -47,6 +47,72 @@ use Symfony\Component\HttpFoundation\RequestStack;
 class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements ContainerFactoryPluginInterface {
 
   /**
+   * The key to reference the validation result array in Drupal storage system.
+   *
+   * @var string
+   */
+  private const VALIDATION_RESULT = 'validation_result';
+
+  /**
+   * Headers required by this importer.
+   *
+   * @var array
+   *
+   * The following keys are required:
+   * - 'name': The column header name as it should appear in the input file.
+   * - 'description': A user-friendly description of the header that will be
+   *   displayed to the user through the form.
+   * - 'type': one of "required" or "optional" to indicate whether the column
+   *   needs to have values present or not.
+   *
+   * NOTE: Order MUST reflect the desired order of headers in the input file.
+   */
+  private $headers = [
+    [
+      'name' => 'Germplasm Name',
+      'description' => 'The official name of the accession phenotyped. This accession name should be an exact match of an accession previously imported using a Germplasm Importer.',
+      'type' => 'required',
+    ],
+    [
+      'name' => 'Sample Name',
+      'description' => 'A unique identifier or label of the plant material being measured. For example, the germplasm entry number or the seed packet label.',
+      'type' => 'required',
+    ],
+    [
+      'name' => 'Group',
+      'description' => 'A simple descriptor of the environmental variables for this particular grouping of experimental subjects or germplasm. For example, site location, heated vs. room temperature, or assay.',
+      'type' => 'required',
+    ],
+    [
+      'name' => 'Experimental Unit',
+      'description' => 'The identifier for the physical entity (e.g. plot, plant, protein extraction) that measurements are being taken on. For example, the plot identifier in a field experiment or the test tube label in a biochemical assay.',
+      'type' => 'required',
+    ],
+    [
+      'name' => 'Replicate',
+      'description' => 'The number indicating the replicate of the sample.',
+      'type' => 'required',
+    ],
+    [
+      'name' => 'Timepoint',
+      'description' => 'The most specific timepoint common to all measurements recorded on a single row in the file. For example, if the measurements are days to various growth stages then this might be the planting date. Alternatively, if the measurements are all relating to specific biochemical assay run or drone flyover then the assay date or drone flyover date would be used in order to keep the rows of the file unique.',
+      'type' => 'required',
+    ],
+    [
+      'name' => 'Treatment',
+      'description' => 'Refers to specific condition or manipulation that is applied. For example, fertilizer, weeding pressure, nitrogen supplementation, or temperature.',
+      'type' => 'required',
+    ],
+  ];
+
+  /**
+   * The name of the main wrapper element.
+   *
+   * @var string
+   */
+  protected const MAIN_FORM_WRAPPER = 'main_wrapper';
+
+  /**
    * Constructs the phenotypes importer.
    *
    * @param array $configuration
@@ -115,10 +181,35 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function form($form, &$form_state) {
 
+    $form = parent::form($form, $form_state);
+
+    // AJAX library dependencies.
+    $form['#attached']['library'] = [
+      'core/drupal.dialog',
+      'core/drupal.dialog.ajax',
+      'trpcultivate/describe-header-window',
+    ];
+
     // REMOVE ON FINAL VERSION:
     $form['#cache']['max-age'] = 0;
 
-    $form = parent::form($form, $form_state);
+    $main_wrapper = self::MAIN_FORM_WRAPPER;
+    $form[$main_wrapper] = [
+      '#type' => 'container',
+      '#attributes' => ['id' => 'tcp-' . $main_wrapper],
+    ];
+
+    // Validation result window.
+    $storage = $form_state->getStorage();
+    $validation_result = $storage[self::VALIDATION_RESULT] ?? '';
+    if ($validation_result) {
+      $form['main_wrapper']['validation_result'] = [
+        '#type' => 'inline_template',
+        '#theme' => 'validation_result_window',
+        '#data' => ['validation_result' => $validation_result],
+        '#weight' => -100,
+      ];
+    }
 
     $request = $this->service_RequestStack->getCurrentRequest();
     $context = $request->query->get('context', NULL);
@@ -154,6 +245,14 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * {@inheritdoc}
    */
   public function formValidate($form, &$form_state) {
+
+    $storage = $form_state->getStorage();
+
+    $triggering_element = $form_state->getTriggeringElement();
+    if ($triggering_element['#name'] == 'genus') {
+      $storage[self::VALIDATION_RESULT] = ['1'];
+      $form_state->setStorage($storage);
+    }
   }
 
   /**
@@ -171,30 +270,27 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   private function buildImporterLaunchpad(array &$form, FormStateInterface &$form_state, bool $file_upload_access) {
 
-    $main_wrapper = 'main_wrapper';
-    $form[$main_wrapper] = [
-      '#type' => 'container',
-      '#attributes' => ['id' => 'tcp-' . $main_wrapper],
-      'content' => [
-        'help_container' => [
-          '#type' => 'container',
-          '#attributes' => ['style' => 'margin: 0 0 20px 0; text-align: right'],
-          'content' => [
-            'help_link' => [
-              '#type' => 'link',
-              '#title' => 'Need Help',
-              '#url' => Url::fromRoute('<front>'),
-            ],
-            'help_icon' => [
-              '#type' => 'html_tag',
-              '#tag' => 'i',
-              '#attributes' => [
-                'class' => ['fa-solid', 'fa-circle-question', 'fa-lg'],
-              ],
+    $main_wrapper = self::MAIN_FORM_WRAPPER;
+
+    $form[$main_wrapper]['content'] = [
+      'help_container' => [
+        '#type' => 'container',
+        '#attributes' => ['style' => 'margin: 0 0 20px 0; text-align: right'],
+        'content' => [
+          'help_link' => [
+            '#type' => 'link',
+            '#title' => 'Need Help',
+            '#url' => Url::fromRoute('<front>'),
+          ],
+          'help_icon' => [
+            '#type' => 'html_tag',
+            '#tag' => 'i',
+            '#attributes' => [
+              'class' => ['fa-solid', 'fa-circle-question', 'fa-lg'],
             ],
           ],
         ],
-      ]
+      ],
     ];
 
     // Container for metadata fields.
@@ -242,7 +338,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     // Genus select field:
     // Populate the genus field with genus configured for the experiment.
-    $genus_options = [];
+    $genus_options = ['Lens' => 'Lens', 'Triticum' => 'Triticum'];
     $project = $form_state->getValue('project', '');
 
     if ($project) {
@@ -253,12 +349,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $form[$main_wrapper][$metadata_container]['genus_wrapper'] = [
       '#type' => 'container',
       '#attributes' => [
-        'style' => 'width: 20%; position: absolute; right: var(--gin-spacing-m); top: 34%;',
+        'style' => 'width: 19.25%; position: absolute; right: var(--gin-spacing-m); top: 34%;',
       ],
     ];
 
     $form[$main_wrapper][$metadata_container]['genus_wrapper']['genus'] = [
       '#type' => 'select',
+      '#name' => 'genus',
       '#title' => 'Select a Genus',
       '#title_display' => 'invisible',
       '#options' => $genus_options,
@@ -266,7 +363,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       '#attributes' => ['style' => 'width: 100%'],
       '#ajax' => [
         'callback' => [$this, 'buildPreLaunchPanels'],
-        'wrapper' => 'tcp-',
+        'wrapper' => 'tcp-' . $main_wrapper,
         'event' => 'change',
         'disable-refocus' => TRUE,
         'speed' => 'slow',
@@ -283,12 +380,17 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       ],
     ];
 
+    $genus = $form_state->getValue('genus', '');
+
     // Container for column header window and pre-launch check panel.
     $prelaunch_details = 'prelaunch_details';
     $form[$main_wrapper][$prelaunch_details]['template_file_panel'] = [
       '#type' => 'details',
       '#title' => 'Data Collection Template File',
       '#open' => FALSE,
+      'content' => [
+        '#markup' => ($project && $genus) ? $this->describeUploadFileFormat() : '',
+      ],
     ];
 
     $form[$main_wrapper][$prelaunch_details]['prelaunch_panel'] = [
@@ -316,15 +418,54 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function populateGenusField(array &$form, FormStateInterface $form_state) {
 
-    return $form['main_wrapper'];
+    return $form[self::MAIN_FORM_WRAPPER];
   }
 
   /**
    * AJAX callback: update and referesh launchpad to build upload panels.
    */
-  public function buildPreLaunchPanels(array &$form, FormStateInterface $form_state) {
+  public function buildPreLaunchPanels(array &$form, FormStateInterface &$form_state) {
 
-    return $form['main_wrapper'];
+    return $form[self::MAIN_FORM_WRAPPER];
+  }
+
+  public function describeUploadFileFormat() {
+
+    // A template file has been generated and is ready for download.
+    $importer_id = $this->pluginDefinition['id'];
+
+    // Only the header names are needed for making the template file, so pull
+    // them out into a new array.
+    $column_headers = array_column($this->headers, 'name');
+
+    // File types 'file_types' annotation definition of this importer.
+    // The first item in the definition list will be used as the primary
+    // file extension of the template file.
+    // File MIME type and delimiter are based on mapping information defined
+    // in the validator base and file types validator trait.
+    $file_extensions = $this->plugin_definition['file_types'];
+
+    $file_link = '#';
+
+    // Additional notes to the headers.
+    $notes = 'To ensure proper file processing and organization, it is
+    important that your data file includes a header.';
+
+    // Render the header and notes/lists in a template and use the file link as
+    // the value to href attribute of the link to download a template file.
+    $supported_file_extensions = implode(', ', $file_extensions);
+
+    $build = [
+      '#theme' => 'describe_header_window',
+      '#data' => [
+        'headers' => $this->headers,
+        'file_extensions' => $supported_file_extensions,
+        'notes' => $notes,
+        'template_file' => $file_link,
+      ],
+    ];
+
+    return \Drupal::service('renderer')->renderInIsolation($build);
   }
 
 }
