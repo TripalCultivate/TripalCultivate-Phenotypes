@@ -338,37 +338,19 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function formValidate($form, &$form_state) {
 
-    $form_state_values = $form_state->getValues();
-    $storage = $form_state->getStorage();
-
-    $triggering_element = $form_state->getTriggeringElement();
-    if ($triggering_element['#name'] == 'genus') {
-      $instance = $this->service_validatorPluginManager->createInstance('project_genus_match');
-      $validators['metadata']['project_genus_match'] = $instance;
-
-      $project = preg_replace('/\([0-9]\)$/', '', $form_state_values['project']);
-      $form_state_values['project'] = trim($project);
-
-      foreach ($validators['metadata'] as $validator_name => $validators) {
-        $failures[$validator_name] = [];
-        $result = $validator->validateMetadata($form_values);
-        if (array_key_exists('valid', $result) && $result['valid'] === FALSE) {
-          $failed_validator = TRUE;
-          $failures[$validator_name] = $result;
-        }
-      }
-
-      $validation_feedback = $this->processValidationMessages($failures);
-      $storage[self::VALIDATION_RESULT] = $validation_feedback;
-      $form_state->setStorage($storage);
-    }
   }
 
   /**
    * Validate project-genus.
    */
-  public function projectGenusValidate(arra &$element, FormStateInterface $form_state, array &$form) {
+  public function projectGenusValidate(array &$element, FormStateInterface $form_state, array &$form) {
 
+    $storage = $form_state->getStorage();
+    $triggering_element = $form_state->getTriggeringElement();
+    if ($triggering_element['#name'] == 'genus') {
+      $storage[self::VALIDATION_RESULT] = ['1'];
+      $form_state->setStorage($storage);
+    }
   }
 
   /**
@@ -495,7 +477,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           ':input[name="project"]' => ['value' => ''],
         ],
       ],
-      '#element_validate' => ['::projectGenusValidate'],
+      '#element_validate' => [
+        [$this, 'projectGenusValidate']
+      ],
     ];
 
     // Container for column header window and pre-launch check panel.
@@ -531,16 +515,20 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       '#type' => 'details',
       '#title' => 'Upload Phenotypes',
       '#open' => TRUE,
+      '#attributes' => ['class' => ['tcp-prelaunch-details']],
+      'content' => '',
     ];
 
     if ($prelaunch_state) {
-
+      $prelaunch_check = $this->buildImportMetadataDetails($project, $genus, TRUE);
     }
     else {
-      $form[$main_wrapper][$prelaunch_details][$prelaunch_panel]['content'] = [
+      $prelaunch_check = [
         '#markup' => 'Please enter a research experiment and a genus.',
       ];
     }
+
+    $form[$main_wrapper][$prelaunch_details][$prelaunch_panel]['content'] = $prelaunch_check;
   }
 
   /**
@@ -565,6 +553,46 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   public function buildPreLaunchPanels(array &$form, FormStateInterface &$form_state) {
 
     return $form[self::MAIN_FORM_WRAPPER];
+  }
+
+  /**
+   * Pre-launch details markup.
+   */
+  protected function buildImportMetadataDetails(string $project, string $genus, bool $backup) {
+
+    return [
+      'metadata_details' => [
+        '#type' => 'container',
+        '#attributes' => ['class' => ['tcp-importer-metadata-details']],
+        'content' => [
+          'fa_check' => [
+            '#type' => 'html_tag',
+            '#tag' => 'i',
+            '#attributes' => [
+              'class' => ['fa-regular', 'fa-circle-check', 'tcp-fa-lg'],
+            ],
+          ],
+          'title' => [
+            '#type' => 'html_tag',
+            '#tag' => 'small',
+            '#value' => 'Upload phenotypes to Research Experiment and Genus: <br />',
+          ],
+          'research_experiment' => [
+            '#type' => 'html_tag',
+            '#tag' => 'h3',
+            '#value' => $project,
+          ],
+          'genus' => [
+            '#markup' => '<span class="views-field"><small class="marker">' . $genus . '</small></span>&nbsp;',
+          ],
+          'change_link' => [
+            '#type' => 'link',
+            '#title' => '(change)',
+            '#url' => Url::fromRoute('<current>'),
+          ],
+        ],
+      ],
+    ];
   }
 
   public function describeUploadFileFormat() {
