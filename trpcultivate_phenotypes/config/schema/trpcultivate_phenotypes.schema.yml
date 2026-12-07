@@ -80,16 +80,16 @@ trpcultivate_phenotypes.settings:
                     data_collector:
                       type: integer
                       label: 'CV Term: Data collector'
-                    entry:
+                    sample_entry:
                       type: integer
                       label: 'CV Term: Phenotype entry number'
                     genus:
                       type: integer
                       label: 'CV Term: Genus'
-                    location:
+                    experiment_group:
                       type: integer
                       label: 'CV Term: Phenotyping experiment location'
-                    name:
+                    germplasm_name:
                       type: integer
                       label: 'CV Term: Germplasm/line name'
                     experiment_container:
@@ -110,14 +110,16 @@ trpcultivate_phenotypes.settings:
                     experiment_replicate:
                       type: integer
                       label: 'CV Term: Phenotyping replicate'
-                    experiment_year:
+                    experiment_timepoint:
                       type: integer
-                      label: 'CV Term: Phenotyping year'
+                      label: 'CV Term: Phenotyping year/timepoint'
+                    experiment_treatment:
+                      type: integer
+                      label: 'CV Term: Phenotyping condition applied'
 
                 cvdbon:
                   type: sequence
                   label: 'CV, DB and Ontology'
-                  description: 'The key of this sequence is the sanitized genus and the value mapping indicates the values for this genus.'
                   nullable: True
                   sequence:
                     type: mapping
