@@ -13,6 +13,7 @@ use Drupal\tripal\TripalBackendPublish\PluginManager\TripalBackendPublishManager
 use Drupal\tripal\TripalImporter\Attribute\TripalImporter;
 use Drupal\tripal_chado\Database\ChadoConnection;
 use Drupal\tripal_chado\TripalImporter\ChadoImporterBase;
+use Drupal\trpcultivate\TripalCultivateValidator\TripalCultivateValidatorManager;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 
@@ -133,6 +134,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   Tripal Backend Publish plugin manager.
    * @param \Drupal\Core\Routing\RouteMatchInterface $route_match
    *   Drupal Route Match service.
+   * @param Drupal\trpcultivate\TripalCultivateValidator\TripalCultivateValidatorManager $service_validatorPluginManager
+   *   The TripalCultivate validator plugin manager.
    */
   public function __construct(
     array $configuration,
@@ -144,6 +147,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     TripalFileRetriever $file_retriever,
     TripalBackendPublishManager $publish_manager,
     protected RequestStack $service_RequestStack,
+    protected TripalCultivateValidatorManager $service_ValidatorPluginManager,
   ) {
 
     parent::__construct(
@@ -173,7 +177,94 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $container->get('tripal.fileretriever'),
       $container->get('tripal.backend_publish'),
       $container->get('request_stack'),
+      $container->get('plugin.manager.trpcultivate_validator'),
     );
+  }
+
+  /**
+   * Configure all the validators this importer uses.
+   *
+   * @param array $form_values
+   *   An array of the importer form values provided to formValidate.
+   * @param string $file_mime_type
+   *   A string of the MIME type of the input file, usually grabbed from the
+   *   file object using $file->getMimeType()
+   *
+   * @return array
+   *   A listing of configured validator objects first keyed by their inputType.
+   *   More specifically:
+   *   - [inputType]: and array of validator instances. Not an
+   *     associative array although the keys do indicate what
+   *     order they should be run in.
+   */
+  public function configureValidators(array $form_values, string $file_mime_type) {
+
+    $validators = [];
+
+    // Metadata:
+    // Project and Genus match.
+    $instance = $this->service_validatorPluginManager->createInstance('project_genus_match');
+    $validators['metadata']['project_genus_match'] = $instance;
+
+    return $validators;
+  }
+
+  /**
+   * Configures and processes validation messages for the user.
+   *
+   * @param array $failures
+   *   An array containing the return values from any failed validators. If
+   *   validation was run for a validator instance, this is keyed by the unique
+   *   name assigned to each validator-input type combination. This key will
+   *   only contain values IF validation failed at any point that it was run. It
+   *   is further keyed by row number IF the validator failed on that row as a
+   *   row-level validator.
+   *   Specifically:
+   *   - [VALIDATOR INSTANCE NAME]
+   *     - [ROW NUMBER (only if row-level validator)]
+   *       - 'case': a developer-focused string describing the case checked.
+   *       - 'valid': FALSE to indicate that validation failed.
+   *       - 'failedItems': an array of items that failed. Structure of this
+   *         array is dependent on the validator.
+   *
+   * @return array
+   *   An array of feedback to provide to the user. It summarizes the validation
+   *   results reported by the validators in formValidate (i.e. $failures). This
+   *   array is keyed by a validation line, which is a string that is associated
+   *   with a line in the validate UI dispalyed to the user. Specifically:
+   *   - [VALIDATION LINE]:
+   *     - 'title': A user-focused message describing the validation that took
+   *       place.
+   *     - 'status': One of: 'todo', 'pass', 'fail'.
+   *     - 'details': A render array that will display details of any failures
+   *       to guide the user to fix problems with their input file. The type of
+   *       render array depends on the validator, but the most common types are
+   *       item list and table.
+   */
+  public function processValidationMessages($failures) {
+
+    $messages = [
+      'project_genus_match' => [
+        'title' => 'Research Experiment exists and has been configured with selected genus',
+        'status' => 'todo',
+        'details' => '',
+      ],
+    ];
+
+    // ProjectGenusMatch.
+    $validator_name = 'project_genus_match';
+    if (array_key_exists($validator_name, $failures)) {
+      if (!empty($failures[$validator_name])) {
+        $messages[$validator_name]['status'] = 'fail';
+        $tokens = ['project' => 'Research Experiment'];
+        $messages[$validator_name]['details'] = ProjectGenusMatch::processItemWithSimpleList($failures[$validator_name], $tokens);
+      }
+      else {
+        $messages[$validator_name]['status'] = 'pass';
+      }
+    }
+
+    return $messages;
   }
 
   /**
@@ -188,6 +279,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       'core/drupal.dialog',
       'core/drupal.dialog.ajax',
       'trpcultivate/describe-header-window',
+      'trpcultivate_phenotypes/importer-launchpad',
     ];
 
     // REMOVE ON FINAL VERSION:
@@ -246,13 +338,37 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function formValidate($form, &$form_state) {
 
+    $form_state_values = $form_state->getValues();
     $storage = $form_state->getStorage();
 
     $triggering_element = $form_state->getTriggeringElement();
     if ($triggering_element['#name'] == 'genus') {
-      $storage[self::VALIDATION_RESULT] = ['1'];
+      $instance = $this->service_validatorPluginManager->createInstance('project_genus_match');
+      $validators['metadata']['project_genus_match'] = $instance;
+
+      $project = preg_replace('/\([0-9]\)$/', '', $form_state_values['project']);
+      $form_state_values['project'] = trim($project);
+
+      foreach ($validators['metadata'] as $validator_name => $validators) {
+        $failures[$validator_name] = [];
+        $result = $validator->validateMetadata($form_values);
+        if (array_key_exists('valid', $result) && $result['valid'] === FALSE) {
+          $failed_validator = TRUE;
+          $failures[$validator_name] = $result;
+        }
+      }
+
+      $validation_feedback = $this->processValidationMessages($failures);
+      $storage[self::VALIDATION_RESULT] = $validation_feedback;
       $form_state->setStorage($storage);
     }
+  }
+
+  /**
+   * Validate project-genus.
+   */
+  public function projectGenusValidate(arra &$element, FormStateInterface $form_state, array &$form) {
+
   }
 
   /**
@@ -275,7 +391,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $form[$main_wrapper]['content'] = [
       'help_container' => [
         '#type' => 'container',
-        '#attributes' => ['style' => 'margin: 0 0 20px 0; text-align: right'],
+        '#attributes' => ['id' => 'tcp-main-wrapper'],
         'content' => [
           'help_link' => [
             '#type' => 'link',
@@ -297,9 +413,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $metadata_container = 'metadata_container';
     $form[$main_wrapper][$metadata_container] = [
       '#type' => 'container',
-      '#attributes' => [
-        'style' => 'position: relative; border: 1px solid var(--gin-border-color); border-radius: var(--gin-border-m); padding: var(--gin-spacing-m);',
-      ],
+      '#attributes' => ['class' => ['tcp-field-container']],
     ];
 
     $form[$main_wrapper][$metadata_container]['project'] = [
@@ -325,7 +439,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       '#ajax' => [
         'callback' => [$this, 'populateGenusField'],
         'wrapper' => 'tcp-' . $main_wrapper,
-        'event' => 'autocompleteclose',
+        'event' => 'autocompleteclose change',
         'disable-refocus' => TRUE,
         'speed' => 'slow',
         'effect' => 'none',
@@ -349,9 +463,11 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $form[$main_wrapper][$metadata_container]['genus_wrapper'] = [
       '#type' => 'container',
       '#attributes' => [
-        'style' => 'width: 19.25%; position: absolute; right: var(--gin-spacing-m); top: 34%;',
+        'class' => ['tcp-right-align-element'],
       ],
     ];
+
+    $genus = $form_state->getValue('genus', '');
 
     $form[$main_wrapper][$metadata_container]['genus_wrapper']['genus'] = [
       '#type' => 'select',
@@ -360,6 +476,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       '#title_display' => 'invisible',
       '#options' => $genus_options,
       '#empty_option' => 'Select a Genus',
+      '#default_value' => $genus ?: 0,
       '#attributes' => ['style' => 'width: 100%'],
       '#ajax' => [
         'callback' => [$this, 'buildPreLaunchPanels'],
@@ -378,31 +495,52 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           ':input[name="project"]' => ['value' => ''],
         ],
       ],
+      '#element_validate' => ['::projectGenusValidate'],
     ];
 
-    $genus = $form_state->getValue('genus', '');
-
     // Container for column header window and pre-launch check panel.
+    $prelaunch_state = ($project && $genus) ? TRUE : FALSE;
+
     $prelaunch_details = 'prelaunch_details';
-    $form[$main_wrapper][$prelaunch_details]['template_file_panel'] = [
+    $template_panel = 'template_details';
+
+    $form[$main_wrapper][$prelaunch_details][$template_panel] = [
       '#type' => 'details',
       '#title' => 'Data Collection Template File',
       '#open' => FALSE,
-      'content' => [
-        '#markup' => ($project && $genus) ? $this->describeUploadFileFormat() : '',
-      ],
+      '#attributes' => ['style' => 'position: relative;'],
     ];
 
-    $form[$main_wrapper][$prelaunch_details]['prelaunch_panel'] = [
+    if ($prelaunch_state) {
+      $form[$main_wrapper][$prelaunch_details][$template_panel]['content'] = [
+        '#markup' => $this->describeUploadFileFormat(),
+        'quick_download_template' => [
+          '#type' => 'link',
+          '#title' => 'Download Template File',
+          '#url' => URL::fromRoute('<front>'),
+          '#attributes' => [
+            'class' => ['button', 'button--small'],
+            'style' => 'position: absolute; top: 0; right: 1%; z-index: 100',
+          ],
+        ],
+      ];
+    }
+
+    $prelaunch_panel = 'prelaunch_panel';
+    $form[$main_wrapper][$prelaunch_details][$prelaunch_panel] = [
       '#type' => 'details',
       '#title' => 'Upload Phenotypes',
       '#open' => TRUE,
-      'content' => [
-        'template' => [
-          '#markup' => 'Please enter a research experiment and a genus.',
-        ],
-      ],
     ];
+
+    if ($prelaunch_state) {
+
+    }
+    else {
+      $form[$main_wrapper][$prelaunch_details][$prelaunch_panel]['content'] = [
+        '#markup' => 'Please enter a research experiment and a genus.',
+      ];
+    }
   }
 
   /**

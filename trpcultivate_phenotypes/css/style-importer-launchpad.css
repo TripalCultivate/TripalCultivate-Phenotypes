@@ -1,0 +1,23 @@
+/**
+ * @file
+ * Style phenotypes importer launchpad.
+ */
+
+#tcp-main-wrapper {
+  margin: 0 0 20px 0;
+  text-align: right;
+}
+
+.tcp-field-container {
+  border: 1px solid var(--gin-border-color);
+  border-radius: var(--gin-border-m);
+  padding: var(--gin-spacing-m);
+  position: relative;
+}
+
+.tcp-right-align-element {
+  position: absolute;
+  right: var(--gin-spacing-m);
+  top: 34%;
+  width: 19.25%;
+}
