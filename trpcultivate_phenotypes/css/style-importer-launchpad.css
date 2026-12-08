@@ -27,10 +27,80 @@ i.tcp-fa-lg {
   color: #CCCCCC;
   font-size: 3em;
   float: left;
+  margin: 0 10px 0 0;
+  padding: 0;
 }
 
-.tcp-importer-metadata-details h3 {
-  display: inline;
-  padding: 0;
+.tcp-importer-metadata-details {
   margin: 0;
+  padding: 0;
+}
+
+.tcp-importer-metadata-details h6 {
+  display: inline;
+  margin: 0;
+  padding: 0;
+}
+
+.tcp-prelaunch-details summary {
+  background-color: var(--gin-bg-item-hover);
+}
+
+#tcp-segmented-button {
+  display: flex;
+  border-radius: 9999px;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.25);
+  height: 35px;
+  width: 250px;
+  overflow: hidden;
+  gap: 0;
+}
+
+#tcp-segmented-button div {
+  flex: 1;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  background-color: #FFFFFF;
+  position: relative;
+}
+
+#tcp-segmented-button input[type="radio"] {
+  position: absolute;
+  height: 1px;
+  width: 1px;
+  opacity: 0;
+}
+
+#tcp-segmented-button label {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  transition: 0.25s;
+  color: #636363;
+}
+
+#tcp-segmented-button label:hover {
+  background: #EAEAEA;
+}
+
+#tcp-segmented-button input[type="radio"]:checked+label {
+  background-color: var(--gin-switch);
+  color: #FFFFFF;
+}
+
+#tcp-segmented-button input[type="radio"]:checked+label::before {
+  content: "\2713";
+  margin-right: 4px;
+  font-size: 16px;
+}
+
+.tcp-segmented-button-options {
+  display: fex;
+  flex-direction: column;
+  margin-right: 15px;
 }

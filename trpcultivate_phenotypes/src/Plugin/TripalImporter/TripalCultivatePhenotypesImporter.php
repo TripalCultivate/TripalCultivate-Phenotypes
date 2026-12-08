@@ -370,6 +370,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     $main_wrapper = self::MAIN_FORM_WRAPPER;
 
+    // The main container housing all active field elements for AJAX reference.
+    // This container holds the help link as content.
     $form[$main_wrapper]['content'] = [
       'help_container' => [
         '#type' => 'container',
@@ -391,20 +393,23 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       ],
     ];
 
-    // Container for metadata fields.
+    // Container for metadata fields - Research Experiment and Genus.
     $metadata_container = 'metadata_container';
     $form[$main_wrapper][$metadata_container] = [
       '#type' => 'container',
       '#attributes' => ['class' => ['tcp-field-container']],
     ];
 
+    // Research experiment: autocomplete field. Selection of item triggers the
+    // Genus field to narrow down to genus configured to the experiment.
     $form[$main_wrapper][$metadata_container]['project'] = [
       '#type' => 'textfield',
       '#title' => 'Research Experiment and Genus <i class="fa-regular fa-circle-question"></i>',
       '#required' => TRUE,
+      '#maxlength' => 255,
       '#attributes' => [
         'title' => 'Enter the name of the research experiment your data was generated as part of.',
-        'placeholder' => 'Research Experiment e.g., Nitrogen Fixing Field Trial',
+        'placeholder' => 'Research Experiment e.g., AGILE: Application of Genomic Innovation in the Lentil Economy',
         'onClick' => 'this.select()',
         'autofocus' => 'autofocus',
         'style' => 'width: 80%;'
@@ -432,8 +437,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       ],
     ];
 
-    // Genus select field:
-    // Populate the genus field with genus configured for the experiment.
+    // Genus: select field. Changing the value will triggers the pre-launch
+    // template file and pre-launch check panels.
     $genus_options = ['Lens' => 'Lens', 'Triticum' => 'Triticum'];
     $project = $form_state->getValue('project', '');
 
@@ -482,13 +487,15 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       ],
     ];
 
-    // Container for column header window and pre-launch check panel.
+    // Container for column header window and pre-launch check panels.
+    // After project and genus have been determined, set the prelaunch state
+    // variable to true to indicate that panels can be show more details.
     $prelaunch_state = ($project && $genus) ? TRUE : FALSE;
 
-    $prelaunch_details = 'prelaunch_details';
+    // The order of the panel is the template file panel appears first then
+    // the pre-launch check.
     $template_panel = 'template_details';
-
-    $form[$main_wrapper][$prelaunch_details][$template_panel] = [
+    $form[$main_wrapper][$template_panel] = [
       '#type' => 'details',
       '#title' => 'Data Collection Template File',
       '#open' => FALSE,
@@ -496,7 +503,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     ];
 
     if ($prelaunch_state) {
-      $form[$main_wrapper][$prelaunch_details][$template_panel]['content'] = [
+      $form[$main_wrapper][$template_panel]['content'] = [
         '#markup' => $this->describeUploadFileFormat(),
         'quick_download_template' => [
           '#type' => 'link',
@@ -511,7 +518,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     }
 
     $prelaunch_panel = 'prelaunch_panel';
-    $form[$main_wrapper][$prelaunch_details][$prelaunch_panel] = [
+    $form[$main_wrapper][$prelaunch_panel] = [
       '#type' => 'details',
       '#title' => 'Upload Phenotypes',
       '#open' => TRUE,
@@ -521,6 +528,76 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     if ($prelaunch_state) {
       $prelaunch_check = $this->buildImportMetadataDetails($project, $genus, TRUE);
+
+      $controls_wrapper = 'controls_wrapper';
+      $prelaunch_check[$controls_wrapper] = [
+        '#type' => 'container',
+        '#attributes' => [
+          'style' => 'margin: 45px 0 0 5px; display: flex; gap: 1%',
+          'class' => ['container-inline'],
+          'id' => 'tcp-' . $controls_wrapper,
+        ],
+      ];
+
+      $prelaunch_check[$controls_wrapper]['controls_left'] = [
+        '#type' => 'container',
+        '#attributes' => ['style' => 'flex: 1; line-height: 30px'],
+        'content' => [
+          'title' => [
+            '#markup' => 'Create a backup for user after upload<i class="fa-regular fa-circle-question"></i><br />',
+          ],
+        ],
+      ];
+
+      $prelaunch_check[$controls_wrapper]['controls_left']['create_backup'] = [
+        '#type' => 'checkbox',
+        '#title' => '<i class="fa-regular fa-user fa-lg"></i>KirstinBett',
+        '#title_display' => 'after',
+        '#default_value' => 1,
+      ];
+
+      $prelaunch_check[$controls_wrapper]['controls_right'] = [
+        '#type' => 'container',
+        '#attributes' => [
+          'style' => 'flex: 0 1 auto; width: fit-content; line-height: 30px;',
+          'class' => ['container-inline'],
+        ],
+        'content' => [
+          'title' => [
+            '#markup' => 'Data type <i class="fa-regular fa-circle-question"></i><br />',
+          ],
+        ],
+      ];
+
+      $prelaunch_check[$controls_wrapper]['controls_right']['data_type'] = [
+        '#type' => 'radios',
+        '#title' => NULL,
+        '#description' => NULL,
+        '#title_display' => 'invisible',
+        '#options' => [
+          'raw' => 'Unpublished',
+          'analyzed' => 'Published',
+        ],
+        '#attributes' => [
+          'class' => ['data-type-option'],
+        ],
+        '#theme_wrappers' => [],
+        '#default_value' => 'raw',
+        '#prefix' => '<div class="tcp-segmented-button-options"><div id="tcp-segmented-button">',
+        '#suffix' => '</div></div>'
+      ];
+
+      $prelaunch_check[$controls_wrapper]['controls_right']['goto_upload'] = [
+        '#type' => 'link',
+        '#title' => 'Continue to File Upload',
+        '#url' => Url::fromRoute('<front>'),
+        '#attributes' => [
+          'style' => 'margin: 0;',
+          'class' => ['button', 'button--primary', 'button--small'],
+          'target' => '_blank',
+          'id' => 'upload-controls',
+        ],
+      ];
     }
     else {
       $prelaunch_check = [
@@ -528,7 +605,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       ];
     }
 
-    $form[$main_wrapper][$prelaunch_details][$prelaunch_panel]['content'] = $prelaunch_check;
+    $form[$main_wrapper][$prelaunch_panel]['content'] = $prelaunch_check;
   }
 
   /**
@@ -579,7 +656,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           ],
           'research_experiment' => [
             '#type' => 'html_tag',
-            '#tag' => 'h3',
+            '#tag' => 'h6',
             '#value' => $project,
           ],
           'genus' => [
