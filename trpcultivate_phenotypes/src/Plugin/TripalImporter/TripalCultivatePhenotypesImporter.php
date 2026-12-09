@@ -244,26 +244,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function processValidationMessages($failures) {
 
-    $messages = [
-      'project_genus_match' => [
-        'title' => 'Research Experiment exists and has been configured with selected genus',
-        'status' => 'todo',
-        'details' => '',
-      ],
-    ];
-
-    // ProjectGenusMatch.
-    $validator_name = 'project_genus_match';
-    if (array_key_exists($validator_name, $failures)) {
-      if (!empty($failures[$validator_name])) {
-        $messages[$validator_name]['status'] = 'fail';
-        $tokens = ['project' => 'Research Experiment'];
-        $messages[$validator_name]['details'] = ProjectGenusMatch::processItemWithSimpleList($failures[$validator_name], $tokens);
-      }
-      else {
-        $messages[$validator_name]['status'] = 'pass';
-      }
-    }
+    $messages = [];
 
     return $messages;
   }
@@ -345,7 +326,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     $main_wrapper = self::MAIN_FORM_WRAPPER;
 
-    $fa_help = '<i class="fa-regular fa-circle-question"></i>';
+    $fa_help = '<i class="fa-regular fa-circle-question" title="%s"></i>';
 
     // The main wrapper element that holds all active field elements and
     // launchpad panels used for AJAX references. The Help link is included as
@@ -384,7 +365,11 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $form[$main_wrapper][$metadata_container]['project'] = [
       '#type' => 'textfield',
       '#name' => 'project',
-      '#title' => 'Research Experiment and Genus ' . $fa_help,
+      '#title' => 'Research Experiment and Genus '
+        . sprintf(
+          $fa_help,
+          'Enter the name of the research experiment your data was generated as part of then select the genus for the germplasm represented within the data being uploaded. This genus must be configured for the selected Research Experiment. Please contact the site administrator if you do not see the intended genus.'
+        ),
       '#required' => TRUE,
       '#maxlength' => 255,
       '#attributes' => [
@@ -536,7 +521,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#type' => 'container',
         'content' => [
           'title' => [
-            '#markup' => 'Create a backup for user after upload ' . $fa_help . '<br />',
+            '#markup' => 'Create a backup for user after upload '
+            . sprintf($fa_help, 'Create a backup of the data file provided in the user account specified below once the upload is complete.')
+            . '<br />',
           ],
         ],
       ];
@@ -556,7 +543,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#attributes' => ['class' => 'container-inline'],
         'content' => [
           'title' => [
-            '#markup' => 'Data type ' . $fa_help . '<br />',
+            '#markup' => 'Data type '
+            . sprintf($fa_help, 'Select the phenotype data type your are uploading. Choose Published if the data has been processed and sanitized for publication; otherwise, choose Unpublished.')
+            . '<br />',
           ],
         ],
       ];
