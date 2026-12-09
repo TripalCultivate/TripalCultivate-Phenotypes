@@ -45,6 +45,7 @@
 
 #tcp-launchpad-details summary {
   background-color: var(--gin-bg-item-hover);
+  pointer-events: none;
 }
 
 /* Launchpad metadata. */

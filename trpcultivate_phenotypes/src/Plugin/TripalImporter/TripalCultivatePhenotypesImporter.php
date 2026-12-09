@@ -533,6 +533,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#title' => '<i class="fa-regular fa-user fa-lg"></i>KirstinBett',
         '#title_display' => 'after',
         '#default_value' => 1,
+        '#attributes' => [
+          'onclick' => 'if (!this.checked && !confirm(\'Are you sure you want to uncheck this?\')) { this.checked = true; }',
+        ],
       ];
 
       // Right-side controls placement, including data type radio button and
