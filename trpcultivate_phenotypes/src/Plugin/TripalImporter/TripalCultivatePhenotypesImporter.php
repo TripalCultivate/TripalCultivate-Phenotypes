@@ -5,6 +5,7 @@ namespace Drupal\trpcultivate_phenotypes\Plugin\TripalImporter;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Messenger\Messenger;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
+use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
 use Drupal\tripal\Services\TripalFileRetriever;
@@ -151,6 +152,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     TripalLogger $tripal_logger,
     TripalFileRetriever $file_retriever,
     TripalBackendPublishManager $publish_manager,
+    protected AccountProxyInterface $service_UserAccount,
     protected RequestStack $service_RequestStack,
     protected TripalCultivateValidatorManager $service_validatorPluginManager,
     protected TripalCultivatePhenotypesGenusProjectService $service_GenusProject,
@@ -182,6 +184,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $container->get('tripal.logger'),
       $container->get('tripal.fileretriever'),
       $container->get('tripal.backend_publish'),
+      $container->get('current_user'),
       $container->get('request_stack'),
       $container->get('plugin.manager.trpcultivate_validator'),
       $container->get('trpcultivate_phenotypes.genus_project'),
@@ -504,7 +507,11 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     ];
 
     if ($upload_metadata_met === TRUE && empty($validation_result)) {
-      $launchpad_metadata = $this->buildLaunchpadMetadata($project, $genus, $enable_change = TRUE);
+      $launchpad_metadata = $this->buildLaunchpadMetadata(
+        $this->stripPkeyIdFromAutocompleteValue($project),
+        $genus,
+        $enable_change = TRUE
+      );
 
       // Build launchpad controls.
       $launchpad_controls = [];
@@ -530,7 +537,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
       $launchpad_controls[$controls_wrapper][$controls_left]['create_backup'] = [
         '#type' => 'checkbox',
-        '#title' => '<i class="fa-regular fa-user fa-lg"></i>KirstinBett',
+        '#title' => '<i class="fa-regular fa-user fa-lg"></i>' . $this->service_UserAccount->getAccountName(),
         '#title_display' => 'after',
         '#default_value' => 1,
         '#attributes' => [
@@ -592,7 +599,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * This creates a reusable section that summarizes the metadata inputs to the
    * importer, namely, Research Experiment and Genus.
    *
-   * @param string $project
+   * @param string $project_name
    *   The name or title of the research experiment.
    * @param string $genus
    *   The name of the genus.
@@ -604,7 +611,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   Render array containing an icon, a title text, the research experiment
    *   name, genus name, and optional reset form link (titled change).
    */
-  protected function buildLaunchpadMetadata(string $project, string $genus, bool $enable_change = TRUE): array {
+  protected function buildLaunchpadMetadata(string $project_name, string $genus, bool $enable_change = TRUE): array {
 
     $launchpad_metadata = [];
 
@@ -622,10 +629,10 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           '#tag' => 'small',
           '#value' => 'Upload phenotypes to Research Experiment and Genus:',
         ],
-        'research_experiment' => [
+        'project_name' => [
           '#type' => 'html_tag',
           '#tag' => 'h6',
-          '#value' => $project,
+          '#value' => $project_name,
         ],
         'genus' => [
           '#type' => 'html_tag',
@@ -671,6 +678,26 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   }
 
   /**
+   * Strip the PkeyId from the returned value of project autocomplete.
+   *
+   * Format: Project/Research Experiment name (PkeyId)
+   *
+   * @param string $value
+   *   The value returned by project autocomplete field.
+   *
+   * @return string
+   *   The text value without the PkeyId.
+   */
+  protected function stripPkeyIdFromAutocompleteValue(string $value): string {
+
+    if ($value) {
+      $value = trim(preg_replace('/\([0-9]\)$/', '', $value));
+    }
+
+    return $value;
+  }
+
+  /**
    * Page that make up the pre-upload file readiness check.
    */
   public function buildImporterPreuploadPage(array &$form) {
@@ -713,9 +740,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         return;
       }
 
-      // The research experiment autocomplete field return value contains the
-      // name and the project id as string value (ie. My Experiment (1))
-      $form_state_values['project'] = preg_replace('/\([0-9]\)$/', '', $form_state_values['project']);
+      $form_state_values['project'] = $this->stripPkeyIdFromAutocompleteValue($form_state_values['project']);
 
       $failures[$validator] = $this->service_validatorPluginManager
         ->createInstance($validator)
