@@ -168,3 +168,7 @@
   margin-right: 4px;
   font-size: 1em;
 }
+
+.fa-circle-question {
+  cursor: pointer;
+}

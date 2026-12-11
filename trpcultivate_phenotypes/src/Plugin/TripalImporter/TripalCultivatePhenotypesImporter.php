@@ -5,6 +5,7 @@ namespace Drupal\trpcultivate_phenotypes\Plugin\TripalImporter;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Messenger\Messenger;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
+use Drupal\Core\Render\Renderer;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\Core\Url;
@@ -15,8 +16,10 @@ use Drupal\tripal\TripalImporter\Attribute\TripalImporter;
 use Drupal\tripal_chado\Controller\ChadoProjectAutocompleteController;
 use Drupal\tripal_chado\Database\ChadoConnection;
 use Drupal\tripal_chado\TripalImporter\ChadoImporterBase;
+use Drupal\trpcultivate\Service\TripalCultivateFileTemplateService;
 use Drupal\trpcultivate\TripalCultivateValidator\TripalCultivateValidatorManager;
 use Drupal\trpcultivate_phenotypes\Plugin\Validators\ProjectGenusMatch;
+use Drupal\trpcultivate_phenotypes\Service\ExperimentPhenoComboService;
 use Drupal\trpcultivate_phenotypes\Service\TripalCultivatePhenotypesGenusProjectService;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -111,11 +114,18 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   ];
 
   /**
-   * The name of the main wrapper element.
+   * The name of the main form wrapper element.
    *
    * @var string
    */
   protected const MAIN_FORM_WRAPPER = 'main_wrapper';
+
+  /**
+   * The data template file url.
+   *
+   * @var string
+   */
+  protected string $data_file_url = '';
 
   /**
    * Constructs the phenotypes importer.
@@ -136,11 +146,17 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   Tripal File Retriever service.
    * @param \Drupal\tripal\TripalBackendPublish\PluginManager\TripalBackendPublishManager $publish_manager
    *   Tripal Backend Publish plugin manager.
-   * @param \Drupal\Core\Routing\RouteMatchInterface $route_match
+   * @param \Symfony\Component\HttpFoundation\RequestStack $service_RequestStack
    *   Drupal Route Match service.
+   * @param \Drupal\Core\Render\Renderer $service_Renderer
+   *   The Drupal renderer service.
+   * @param \Drupal\trpcultivate_phenotypes\Service\ExperimentPhenoComboService $service_PhenoCombo
+   *   PhenoCombo service.
+   * @param \Drupal\trpcultivate\Service\TripalCultivateFileTemplateService $service_FileTemplate
+   *   The service used to generate the termplate file.
    * @param \Drupal\trpcultivate\TripalCultivateValidator\TripalCultivateValidatorManager $service_validatorPluginManager
    *   The TripalCultivate validator plugin manager.
-   * @param Drupal\trpcultivate_phenotypes\Service\TripalCultivatePhenotypesGenusProjectService $service_GenusProject
+   * @param \Drupal\trpcultivate_phenotypes\Service\TripalCultivatePhenotypesGenusProjectService $service_GenusProject
    *   The genus-project service.
    */
   public function __construct(
@@ -154,6 +170,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     TripalBackendPublishManager $publish_manager,
     protected AccountProxyInterface $service_UserAccount,
     protected RequestStack $service_RequestStack,
+    protected Renderer $service_Renderer,
+    protected ExperimentPhenoComboService $service_PhenoCombo,
+    protected TripalCultivateFileTemplateService $service_FileTemplate,
     protected TripalCultivateValidatorManager $service_validatorPluginManager,
     protected TripalCultivatePhenotypesGenusProjectService $service_GenusProject,
   ) {
@@ -186,6 +205,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $container->get('tripal.backend_publish'),
       $container->get('current_user'),
       $container->get('request_stack'),
+      $container->get('renderer'),
+      $container->get('trpcultivate_phenotypes.pheno_combo'),
+      $container->get('trpcultivate.template_generator'),
       $container->get('plugin.manager.trpcultivate_validator'),
       $container->get('trpcultivate_phenotypes.genus_project'),
     );
@@ -309,6 +331,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     // Build launchpad. The importer has no metadata input payload.
     if (is_null($payload) || empty($payload)) {
+      $file_upload_access = FALSE;
       $fa_help = '<i class="fa-regular fa-circle-question" title="%s"></i>';
 
       // Container for metadata fields, including Research Experiment and Genus.
@@ -437,6 +460,17 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       // Build the contents of the panels.
       $upload_metadata_met = ($project_val && $genus_val) ? TRUE : FALSE;
 
+      // Update the headers property to include experiment-specific traits.
+      if ($upload_metadata_met) {
+        $this->service_PhenoCombo->setExperiment($project_id);
+        $exp_pheno_combos = $this->service_PhenoCombo
+          ->getAllExperimentPhenoCombos($genus_val, ['format' => 'header']);
+
+        if ($exp_pheno_combos) {
+          $this->headers = array_merge($this->headers, $exp_pheno_combos);
+        }
+      }
+
       $storage = $form_state->getStorage();
       $validation_result = $storage[self::VALIDATION_RESULT]['project_genus_match'] ?? '';
 
@@ -446,9 +480,14 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           '#markup' => $this->describeUploadFileFormat(),
           'quick_download_template' => [
             '#type' => 'link',
-            '#title' => 'Download Template File',
-            '#url' => URL::fromRoute('<front>'),
-            '#attributes' => ['class' => ['button', 'button--small', 'button--primary']],
+            '#title' => [
+              '#markup' => '<i class="fa-regular fa-file-lines"></i> ' . 'Download a template file'
+            ],
+            '#url' => URL::fromUri('base:' . $this->data_file_url ?? '#'),
+            '#attributes' => [
+              'class' => ['button', 'button--small', 'button--primary'],
+              'target' => '_blank',
+            ],
           ],
         ];
 
@@ -542,8 +581,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       }
     }
 
+    // Pre-upload readiness check.
+    $preupload = $request->query->get('preupload', NULL);
+    if ($preupload === 'yes') {
+      $file_upload_access = FALSE;
+    }
+
     // Build Tripal Importer. The importer has metadata input payload.
-    $file_upload_access = FALSE;
     $form['advanced']['#access'] = $file_upload_access;
     $form['file']['#access'] = $file_upload_access;
 
@@ -576,7 +620,6 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * {@inheritdoc}
    */
   public function formValidate($form, &$form_state) {
-     $form_state->setRebuild();
   }
 
   /**
@@ -626,8 +669,6 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         $form_state->setStorage($storage);
       }
     }
-
-    $form_state->setRebuild();
   }
 
   /**
@@ -693,7 +734,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     // in the validator base and file types validator trait.
     $file_extensions = $this->plugin_definition['file_types'];
 
-    $file_link = '#';
+    $this->data_file_url = $this->service_FileTemplate
+      ->generateFile($importer_id, $column_headers, $file_extensions);
 
     // Additional notes to the headers.
     $notes = 'To ensure proper file processing and organization, it is
@@ -709,11 +751,11 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         'headers' => $this->headers,
         'file_extensions' => $supported_file_extensions,
         'notes' => $notes,
-        'template_file' => $file_link,
+        'template_file' => $this->data_file_url,
       ],
     ];
 
-    return \Drupal::service('renderer')->renderInIsolation($build);
+    return $this->service_Renderer->renderInIsolation($build);
   }
 
   /**
@@ -787,9 +829,10 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * project autocomplete field to suggest project not configured for phenotypes
    * since the field has no restriction on projects being suggested.
    *
-   * @return void
+   * @return array
+   *   An array of genus.
    */
-  protected function loadDefaultGenusOptions() {
+  protected function loadDefaultGenusOptions(): array {
 
     $organism = $this->chado_connection->select('1:organism', 'o')
       ->fields('o', ['genus'])
