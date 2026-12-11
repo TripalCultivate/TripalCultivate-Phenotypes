@@ -95,6 +95,15 @@ trpcultivate_phenotypes.experiment_phenobackup:
       tripal_entity:
         type: 'entity:tripal_entity'
 
+# Phenotypes Importer Pre-upload check page.
+trpcultivate_phenotypes.preupload_check:
+  path: '/admin/importer/preupload-check/{metadata_payload}'
+  defaults:
+    _title: 'Phenotypes Importer Pre-upload Check'
+    _form: '\Drupal\trpcultivate_phenotypes\Form\PhenotypesImporterPreuploadCheckForm'
+  requirements:
+    _permission: 'administer tripal content'
+
 # Phenodata Backup Config Entity Routes:
 entity.phenodata_backup.collection:
   path: '/admin/structure/phenodata-backup'
