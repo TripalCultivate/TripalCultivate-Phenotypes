@@ -30,20 +30,20 @@ use Symfony\Component\HttpFoundation\RequestStack;
  */
 #[TripalImporter(
    id: 'trpcultivate-phenotypes-importer',
+   label: new TranslatableMarkup('Tripal Cultivate: Test Phenotypes Importer'),
+   description: new TranslatableMarkup('A Tripal Importer used to test APIs.'),
    file_types: ['tsv'],
-   label: new TranslatableMarkup('Tripal Cultivate: Phenotypes Importer'),
-   description: new TranslatableMarkup('Loads published and unpublished phenotypic data into the system.'),
    upload_description: new TranslatableMarkup('Please provide a data file.'),
-   upload_title: new TranslatableMarkup('Phenotypic Data File*'),
-   button_text: new TranslatableMarkup('Import'),
-   file_upload: TRUE,
-   file_required: TRUE,
-   use_button: FALSE,
+   upload_title: new TranslatableMarkup('Import data file*'),
    use_analysis: FALSE,
    require_analysis: FALSE,
+   use_button: FALSE,
    submit_disabled: FALSE,
+   button_text: new TranslatableMarkup('Import'),
+   file_upload: TRUE,
    file_local: FALSE,
    file_remote: FALSE,
+   file_required: FALSE,
    cardinality: 1,
    menu_path: '',
    callback: '',
@@ -328,6 +328,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#name' => $project,
         '#required' => TRUE,
         '#maxlength' => 255,
+        '#default_value' => $project_val,
         '#title' => 'Research Experiment and Genus ' .
           sprintf(
             $fa_help,
@@ -466,6 +467,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         $controls_left = 'controls_align_left';
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left] = [
           '#type' => 'container',
+          '#attributes' => ['class' => ['container-inline']],
           'content' => [
             '#markup' => 'Create a backup for user after upload '
             . sprintf($fa_help, 'Create a backup of the data file provided in the user account specified below once the upload is complete.')
@@ -473,30 +475,68 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           ],
         ];
 
-        // Create a backup field (checkbox).
+        // The backup field (checkbox).
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left]['create_backup'] = [
           '#type' => 'checkbox',
-          '#title' => '<i class="fa-regular fa-user fa-lg"></i>' . $this->service_UserAccount->getAccountName(),
+          '#title' => '<i class="fa-regular fa-user"></i>' . $this->service_UserAccount->getAccountName(),
           '#title_display' => 'after',
           '#default_value' => 1,
           '#attributes' => [
             'onclick' => 'if (!this.checked && !confirm(\'Are you sure you want to uncheck this?\')) { this.checked = true; }',
           ],
+          '#limit_validation_errors' => [],
           '#ajax' => [
             'callback' => [$this, 'captureMetadataInput'],
             'event' => 'change',
-            'wrapper' => 'tcp-' . $main_wrapper,
+            'wrapper' => 'tcp-' . $controls_wrapper,
             'progress' => [],
-        ],
+          ],
         ];
 
         $controls_right = 'controls_align_right';
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right] = [
           '#type' => 'container',
+          '#attributes' => ['class' => ['container-inline']],
           'content' => [
             '#markup' => 'Data type '
             . sprintf($fa_help, 'Select the phenotype data type your are uploading. Choose Published if the data has been processed and sanitized for publication; otherwise, choose Unpublished.')
             . '<br />',
+          ],
+        ];
+
+        // The data type field (radios as segmented button).
+        // @TODO: using phenotype CRUD service data type - module mapping array,
+        // check the module corresponding to a data type and create an option only
+        // if the module for the data type is enabled.
+        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right]['data_type'] = [
+          '#type' => 'radios',
+          '#title' => NULL,
+          '#title_display' => 'invisible',
+          '#description' => NULL,
+          '#default_value' => 'raw',
+          '#options' => [
+            'raw' => 'Unpublished',
+            'analyzed' => 'Published',
+          ],
+          '#ajax' => [
+            'callback' => [$this, 'captureMetadataInput'],
+            'event' => 'change',
+            'wrapper' => 'tcp-' . $controls_wrapper,
+            'progress' => [],
+          ],
+          '#theme_wrappers' => [],
+          '#prefix' => '<div id="tcp-segmented-button-wrapper"><div id="tcp-data_type_segments">',
+          '#suffix' => '</div></div>',
+        ];
+
+        // The button to proceed to file upload (link as button).
+        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right]['goto_upload'] = [
+          '#type' => 'link',
+          '#title' => 'Continue to File Upload',
+          '#url' => Url::fromRoute('<front>'),
+          '#attributes' => [
+            'class' => ['button', 'button--primary', 'button--small'],
+            'target' => '_blank',
           ],
         ];
       }
@@ -547,9 +587,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function projectGenusValidate(array &$element, FormStateInterface $form_state, array &$form) {
 
-    $triggering_element = $form_state->getTriggeringElement();
+    $triggering_element = $form_state->getTriggeringElement() ?? '';
 
-    if ($triggering_element['#name'] == 'genus') {
+    if ($triggering_element && $triggering_element['#name'] == 'genus') {
       $validator = 'project_genus_match';
       $failures = [];
 
@@ -611,7 +651,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function captureMetadataInput(array &$form, FormStateInterface $form_state) {
 
-    return $form[self::MAIN_FORM_WRAPPER];
+    return $form[self::MAIN_FORM_WRAPPER]['launchpad_details']['controls_wrapper'];
   }
 
   /**
