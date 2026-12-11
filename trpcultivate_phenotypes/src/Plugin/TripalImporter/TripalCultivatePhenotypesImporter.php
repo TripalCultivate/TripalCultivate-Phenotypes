@@ -33,11 +33,11 @@ use Symfony\Component\HttpFoundation\RequestStack;
  */
 #[TripalImporter(
    id: 'trpcultivate-phenotypes-importer',
-   label: new TranslatableMarkup('Tripal Cultivate: Test Phenotypes Importer'),
-   description: new TranslatableMarkup('A Tripal Importer used to test APIs.'),
+   label: new TranslatableMarkup('Tripal Cultivate: Phenotypes Importer'),
+   description: new TranslatableMarkup('Loads published and unpublished phenotypic data into the system.'),
    file_types: ['tsv'],
    upload_description: new TranslatableMarkup('Please provide a data file.'),
-   upload_title: new TranslatableMarkup('Import data file*'),
+   upload_title: new TranslatableMarkup('Phenotypic Data File*'),
    use_analysis: FALSE,
    require_analysis: FALSE,
    use_button: FALSE,
@@ -74,8 +74,10 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   needs to have values present or not.
    *
    * NOTE: Order MUST reflect the desired order of headers in the input file.
+   *
+   * @var array
    */
-  private $headers = [
+  public const PASSPORT_DATA_COLUMNS = [
     [
       'name' => 'Germplasm Name',
       'description' => 'The official name of the accession phenotyped. This accession name should be an exact match of an accession previously imported using a Germplasm Importer.',
@@ -112,6 +114,14 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       'type' => 'required',
     ],
   ];
+
+  /**
+   * Class property to hold passport data column headers and experiment
+   * PhenoCombos (as header).
+   *
+   * @var array
+   */
+  private array $headers = [];
 
   /**
    * The name of the main form wrapper element.
@@ -187,6 +197,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $file_retriever,
       $publish_manager,
     );
+
+    $this->headers = self::PASSPORT_DATA_COLUMNS;
   }
 
   /**
@@ -391,8 +403,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         throw new \Exception('No organism: the site has no organism.');
       }
 
-      if ($project_val) {
-        $project_id = ChadoProjectAutocompleteController::getPkeyId($project_val);
+      $project_id = ChadoProjectAutocompleteController::getPkeyId($project_val) ?? 0;
+      if ($project_val && $project_id) {
         $project_genus = $this->service_GenusProject->getGenusOfProject($project_id);
         $genus_options = empty($project) ? [] : array_combine($project_genus, $project_genus);
       }
@@ -569,13 +581,28 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         ];
 
         // The button to proceed to file upload (link as button).
+        $metadata_payload['metadata_payload'] = self::encodeMetadataPayload([
+          'project_id' => $project_id,
+          'genus' => $genus_val,
+          'data_type' => $form_state->getValue('data_type', 'raw'),
+          'backup' => $form_state->getValue('backup', 1),
+        ]);
+
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right]['goto_upload'] = [
           '#type' => 'link',
           '#title' => 'Continue to File Upload',
-          '#url' => Url::fromRoute('<front>'),
+          '#url' => Url::fromRoute('trpcultivate_phenotypes.preupload_check', $metadata_payload),
           '#attributes' => [
             'class' => ['button', 'button--primary', 'button--small'],
             'target' => '_blank',
+          ],
+          '#ajax' => [
+            'dialogType' => 'modal',
+            'dialog' => [
+              'width' => 550,
+              'closeText' => 'Close window',
+            ],
+            'progress' => [],
           ],
         ];
       }
@@ -862,6 +889,57 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     }
 
     return $value;
+  }
+
+  /**
+   * Decode metadata input payload.
+   *
+   * @param string $metadata_payload
+   *   A Base64-encoded string representation of a comma-comma separated value
+   *   comprising of the project_id, genus, data type, and backup.
+   *
+   * @return array
+   *   The metadata payload items as an associative array keyed by project_id,
+   *   genus, data_type, and backup.
+   */
+  public static function decodeMetadataPayload(string $metadata_payload) {
+
+    if (empty($metadata_payload)) {
+       throw new \InvalidArgumentException(
+        'Invalid metadata payload: the metadata payload provided is an empty string value.'
+      );
+    }
+
+    [$project_id, $genus, $data_type, $backup, $route] = explode(',', base64_decode($metadata_payload));
+
+    return [
+      'project_id' => $project_id,
+      'genus' => $genus,
+      'data_type' => $data_type,
+      'backup' => $backup,
+    ];
+  }
+
+  /**
+   * Encode metadata input payload.
+   *
+   * @param array $metadata_payload
+   *   The metadata payload items as an associative array keyed by project_id,
+   *   genus, data_type, and backup.
+   *
+   * @return array
+   *   A Base64-encoded string representation of a comma-comma separated value
+   *   comprising of the project_id, genus, data type, and backup.
+   */
+  public static function encodeMetadataPayload(array $metadata_payload) {
+
+    if (empty($metadata_payload)) {
+       throw new \InvalidArgumentException(
+        'Invalid metadata payload: the metadata payload provided is an empty array value.'
+      );
+    }
+
+    return base64_encode(implode(',', array_values($metadata_payload)));
   }
 
 }

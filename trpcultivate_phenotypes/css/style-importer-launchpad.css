@@ -172,3 +172,12 @@
 .fa-circle-question {
   cursor: pointer;
 }
+
+/* Modal window */
+#tcp-modalwin_wrapper {
+  margin: 20px 0 0 0;
+}
+
+#tcp-modalwin_wrapper .messages__wrapper button {
+  display: none;
+}

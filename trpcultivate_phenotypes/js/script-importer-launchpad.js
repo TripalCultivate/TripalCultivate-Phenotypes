@@ -1,4 +1,4 @@
 /**
 * @file
-* Manage events in stage accordion.
+* Manage phenotypes importer launchpad events.
 */
