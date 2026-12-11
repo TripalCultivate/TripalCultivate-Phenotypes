@@ -267,20 +267,35 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       'trpcultivate_phenotypes/importer-launchpad',
     ];
 
-    // REMOVE ON FINAL VERSION:
-    $form['#cache']['max-age'] = 0;
-
+    // The main wrapper element that holds all active field elements and
+    // launchpad panels used for AJAX references. The Help link is included as
+    // content within this container.
     $main_wrapper = self::MAIN_FORM_WRAPPER;
     $form[$main_wrapper] = [
       '#type' => 'container',
       '#attributes' => ['id' => 'tcp-' . $main_wrapper],
     ];
 
+    // @TODO: update the #url attribute to point to KP knowledgebase.
+    $form[$main_wrapper]['quick_links'] = [
+      '#type' => 'container',
+      '#attributes' => ['id' => 'tcp-quick-links'],
+      'help' => [
+        'link' => [
+          '#type' => 'link',
+          '#url' => Url::fromRoute('<current>'),
+          '#title' => [
+            '#markup' => 'Need Help' . '<i class="fa-solid fa-circle-question fa-lg"></i>'
+          ],
+        ],
+      ],
+    ];
+
     // Validation result window.
     $storage = $form_state->getStorage();
     $validation_result = $storage[self::VALIDATION_RESULT] ?? '';
     if ($validation_result) {
-      $form['main_wrapper']['validation_result'] = [
+      $form[$main_wrapper][self::VALIDATION_RESULT] = [
         '#type' => 'inline_template',
         '#theme' => 'validation_result_window',
         '#data' => ['validation_result' => $validation_result],
@@ -289,25 +304,214 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     }
 
     $request = $this->service_RequestStack->getCurrentRequest();
-    $context = $request->query->get('context', NULL);
+    $payload = $request->query->get('payload', NULL);
     $file_upload_access = TRUE;
 
-    // Build launchpad. The importer has not metadata context.
-    if (is_null($context) || empty($context)) {
-      $this->buildImporterLaunchpad($form, $form_state);
-      $file_upload_access = FALSE;
+    // Build launchpad. The importer has no metadata input payload.
+    if (is_null($payload) || empty($payload)) {
+      $fa_help = '<i class="fa-regular fa-circle-question" title="%s"></i>';
+
+      // Container for metadata fields, including Research Experiment and Genus.
+      $metadata_field_container = 'metadata_field_container';
+      $form[$main_wrapper][$metadata_field_container] = [
+        '#type' => 'container',
+        '#attributes' => ['class' => ['tcp-' . $metadata_field_container]],
+      ];
+
+      // Research Experiment: An autocomplete field. A name or title input filters
+      // the Genus field to show only genus configured for that experiment.
+      $project = 'project';
+
+      $project_val = $form_state->getValue($project, '');
+      $form[$main_wrapper][$metadata_field_container][$project] = [
+        '#type' => 'textfield',
+        '#name' => $project,
+        '#required' => TRUE,
+        '#maxlength' => 255,
+        '#title' => 'Research Experiment and Genus ' .
+          sprintf(
+            $fa_help,
+            'Enter the name of the research experiment your data was generated as part of then select the genus for the germplasm represented within the data being uploaded. This genus must be configured for the selected Research Experiment. Please contact the site administrator if you do not see the intended genus.'
+          ),
+        '#attributes' => [
+          'placeholder' => 'Research Experiment e.g., AGILE: Application of Genomic Innovation in the Lentil Economy',
+          'autofocus' => 'autofocus',
+          'onClick' => 'this.select()',
+        ],
+        '#autocomplete_route_name' => 'tripal_chado.generic_autocomplete',
+        '#autocomplete_route_parameters' => [
+          'base_table' => $project,
+          'property_table' => $project . 'prop',
+          'column_name' => 'name',
+          'type_column' => 'x',
+          'match_limit' => 5,
+          'type_id' => 0,
+        ],
+        '#ajax' => [
+          'callback' => [$this, 'populateGenusField'],
+          'wrapper' => 'tcp-' . $main_wrapper,
+          'event' => 'autocompleteclose change',
+          'disable-refocus' => TRUE,
+          'speed' => 'slow',
+          'effect' => 'none',
+          'progress' => [],
+        ],
+      ];
+
+      // Genus: A select field. Changing to a genus will trigger the experiment-
+      // specific data file template and pre-launch check panels to update.
+      $genus = 'genus';
+
+      $genus_options = $this->loadDefaultGenusOptions();
+      if (empty($genus_options)) {
+        throw new \Exception('No organism: the site has no organism.');
+      }
+
+      if ($project_val) {
+        $project_id = ChadoProjectAutocompleteController::getPkeyId($project_val);
+        $project_genus = $this->service_GenusProject->getGenusOfProject($project_id);
+        $genus_options = empty($project) ? [] : array_combine($project_genus, $project_genus);
+      }
+
+      // Field wrapper for genus select element used to position the genus inline
+      // with the research experiment autocomplete field.
+      $genus_wrapper = $genus . '_wrapper';
+      $form[$main_wrapper][$metadata_field_container][$genus_wrapper] = [
+        '#type' => 'container',
+        '#attributes' => ['class' => ['tcp-inline-element']],
+      ];
+
+      $genus_val = $form_state->getValue($genus, 0);
+      $form[$main_wrapper][$metadata_field_container][$genus_wrapper][$genus] = [
+        '#type' => 'select',
+        '#name' => $genus,
+        '#title' => ucfirst($genus),
+        '#title_display' => 'invisible',
+        '#options' => $genus_options,
+        '#empty_option' => 'Select a ' . ucfirst($genus),
+        '#default_value' => $genus_val,
+        '#element_validate' => [[$this, 'projectGenusValidate']],
+        '#states' => [
+          'disabled' => [
+            ':input[name="' . $project . '"]' => ['value' => ''],
+          ],
+        ],
+        '#ajax' => [
+          'callback' => [$this, 'buildImporterLaunchpadPanels'],
+          'wrapper' => 'tcp-' . $main_wrapper,
+          'event' => 'change',
+          'disable-refocus' => TRUE,
+          'speed' => 'slow',
+          'effect' => 'none',
+          'progress' => [],
+        ],
+      ];
+
+      // The following form elements are HTML <details> panels that display
+      // experiment-specific data file template and metadata input summary with
+      // launchpad fields and button. The data file template panel is displayed
+      // before the launchpad panel.
+      $template_details = 'template_details';
+      $form[$main_wrapper][$template_details] = [
+        '#type' => 'details',
+        '#title' => 'Data Collection Template File',
+        '#attributes' => ['id' => 'tcp-' . $template_details],
+        '#open' => FALSE,
+        'content' => [
+          '#markup' => '',
+        ],
+      ];
+
+      $launchpad_details = 'launchpad_details';
+      $form[$main_wrapper][$launchpad_details] = [
+        '#type' => 'details',
+        '#title' => 'Upload Phenotypes',
+        '#attributes' => ['id' => ['tcp-' . $launchpad_details]],
+        '#open' => TRUE,
+        'content' => [
+          '#markup' => 'Please enter a Research Experiment and select its corresponding Genus to proceed.',
+        ],
+      ];
+
+      // Build the contents of the panels.
+      $upload_metadata_met = ($project_val && $genus_val) ? TRUE : FALSE;
+
+      $storage = $form_state->getStorage();
+      $validation_result = $storage[self::VALIDATION_RESULT]['project_genus_match'] ?? '';
+
+      if ($upload_metadata_met === TRUE && empty($validation_result)) {
+        // Quick download button and column headers window.
+        $form[$main_wrapper][$template_details]['content'] = [
+          '#markup' => $this->describeUploadFileFormat(),
+          'quick_download_template' => [
+            '#type' => 'link',
+            '#title' => 'Download Template File',
+            '#url' => URL::fromRoute('<front>'),
+            '#attributes' => ['class' => ['button', 'button--small', 'button--primary']],
+          ],
+        ];
+
+        // Metadata input summary.
+        $project_name = $this->stripPkeyIdFromAutocompleteValue($project_val);
+        $form[$main_wrapper][$launchpad_details]['content'] = $this
+          ->buildMetadataInputSummary($project_name, $genus_val, $enable_change = TRUE);
+
+        // Launchpad fields and button.
+        $controls_wrapper = 'controls_wrapper';
+        $form[$main_wrapper][$launchpad_details][$controls_wrapper] = [
+          '#type' => 'container',
+          '#attributes' => ['class' => ['container-inline', 'tcp-' . $controls_wrapper]],
+        ];
+
+        $controls_left = 'controls_align_left';
+        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left] = [
+          '#type' => 'container',
+          'content' => [
+            '#markup' => 'Create a backup for user after upload '
+            . sprintf($fa_help, 'Create a backup of the data file provided in the user account specified below once the upload is complete.')
+            . '<br />'
+          ],
+        ];
+
+        // Create a backup field (checkbox).
+        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left]['create_backup'] = [
+          '#type' => 'checkbox',
+          '#title' => '<i class="fa-regular fa-user fa-lg"></i>' . $this->service_UserAccount->getAccountName(),
+          '#title_display' => 'after',
+          '#default_value' => 1,
+          '#attributes' => [
+            'onclick' => 'if (!this.checked && !confirm(\'Are you sure you want to uncheck this?\')) { this.checked = true; }',
+          ],
+          '#ajax' => [
+            'callback' => [$this, 'captureMetadataInput'],
+            'event' => 'change',
+            'wrapper' => 'tcp-' . $main_wrapper,
+            'progress' => [],
+        ],
+        ];
+
+        $controls_right = 'controls_align_right';
+        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right] = [
+          '#type' => 'container',
+          'content' => [
+            '#markup' => 'Data type '
+            . sprintf($fa_help, 'Select the phenotype data type your are uploading. Choose Published if the data has been processed and sanitized for publication; otherwise, choose Unpublished.')
+            . '<br />',
+          ],
+        ];
+      }
     }
 
-    // Pre-launch readiness check.
-    $preupload = $request->query->get('preupload', NULL);
-    if ($preupload === 'yes') {
-      $this->buildImporterPreuploadPage($form);
-      $file_upload_access = FALSE;
-    }
-
-    // Build Tripal Importer. The importer has metadata context.
+    // Build Tripal Importer. The importer has metadata input payload.
+    $file_upload_access = FALSE;
     $form['advanced']['#access'] = $file_upload_access;
     $form['file']['#access'] = $file_upload_access;
+
+    // This importer does not support using file sources from existing field.
+    // #access: (bool) Whether the element is accessible or not; when FALSE,
+    // the element is not rendered and the user submitted value is not taken
+    // into consideration.
+    $form['file']['file_upload_existing']['#access'] = FALSE;
 
     return $form;
   }
@@ -323,389 +527,6 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   public function postRun() {}
 
   /**
-   * Form elements that make up the importer launchpad.
-   */
-  protected function buildImporterLaunchpad(array &$form, FormStateInterface &$form_state) {
-
-    $main_wrapper = self::MAIN_FORM_WRAPPER;
-
-    $fa_help = '<i class="fa-regular fa-circle-question" title="%s"></i>';
-
-    // The main wrapper element that holds all active field elements and
-    // launchpad panels used for AJAX references. The Help link is included as
-    // content within this container.
-    $form[$main_wrapper]['content'] = [
-      'help_container' => [
-        '#type' => 'container',
-        '#attributes' => ['id' => 'tcp-main-wrapper'],
-        'content' => [
-          'help_link' => [
-            '#type' => 'link',
-            '#title' => 'Need Help',
-            '#url' => Url::fromRoute('<front>'),
-          ],
-          'help_icon' => [
-            '#type' => 'html_tag',
-            '#tag' => 'i',
-            '#attributes' => [
-              'class' => ['fa-solid', 'fa-circle-question', 'fa-lg'],
-            ],
-          ],
-        ],
-      ],
-    ];
-
-    // Container for metadata fields, including Research Experiment and Genus.
-    $metadata_container = 'metadata_container';
-    $form[$main_wrapper][$metadata_container] = [
-      '#type' => 'container',
-      '#attributes' => ['class' => ['tcp-metadata-field-container']],
-    ];
-
-    // Research Experiment: An autocomplete field. A name or title input filters
-    // the Genus field to show only genus configured for that experiment.
-    $project = $form_state->getValue('project', '');
-    $form[$main_wrapper][$metadata_container]['project'] = [
-      '#type' => 'textfield',
-      '#name' => 'project',
-      '#title' => 'Research Experiment and Genus '
-        . sprintf(
-          $fa_help,
-          'Enter the name of the research experiment your data was generated as part of then select the genus for the germplasm represented within the data being uploaded. This genus must be configured for the selected Research Experiment. Please contact the site administrator if you do not see the intended genus.'
-        ),
-      '#required' => TRUE,
-      '#maxlength' => 255,
-      '#attributes' => [
-        'title' => 'Enter the name of the research experiment your data was generated as part of.',
-        'placeholder' => 'Research Experiment e.g., AGILE: Application of Genomic Innovation in the Lentil Economy',
-        'onClick' => 'this.select()',
-        'autofocus' => 'autofocus',
-      ],
-      '#autocomplete_route_name' => 'tripal_chado.generic_autocomplete',
-      '#autocomplete_route_parameters' => [
-        'type_id' => 0,
-        'match_limit' => 5,
-        'base_table' => 'project',
-        'column_name' => 'name',
-        'type_column' => 'x',
-        'property_table' => 'project',
-      ],
-      '#ajax' => [
-        'callback' => [$this, 'populateGenusField'],
-        'wrapper' => 'tcp-' . $main_wrapper,
-        'event' => 'autocompleteclose change',
-        'disable-refocus' => TRUE,
-        'speed' => 'slow',
-        'effect' => 'none',
-        'progress' => [
-          'type' => 'fullscreen',
-          'message' => '',
-        ],
-      ],
-    ];
-
-    // Genus: A select field. Changing to a genus will trigger the experiment-
-    // specific data file template and pre-launch check panels to update.
-    $genus_options = $this->loadDefaultGenusOptions();
-    if (empty($genus_options)) {
-      throw new \Exception('No organism: the site has no organism.');
-    }
-
-    $project_id = '';
-    if ($project) {
-      $project_id = ChadoProjectAutocompleteController::getPkeyId($project);
-      $project_genus = $this->service_GenusProject->getGenusOfProject($project_id);
-      $genus_options = empty($project) ? [] : array_combine($project_genus, $project_genus);
-    }
-
-    // Field wrapper for genus select element used to position the genus inline
-    // with the research experiment autocomplete field.
-    $form[$main_wrapper][$metadata_container]['genus_wrapper'] = [
-      '#type' => 'container',
-      '#attributes' => [
-        'class' => ['tcp-right-align-element'],
-      ],
-    ];
-
-    $genus = $form_state->getValue('genus', 0);
-    $form[$main_wrapper][$metadata_container]['genus_wrapper']['genus'] = [
-      '#type' => 'select',
-      '#name' => 'genus',
-      '#title' => 'Select a Genus',
-      '#title_display' => 'invisible',
-      '#options' => $genus_options,
-      '#empty_option' => 'Select a Genus',
-      '#default_value' => $genus,
-      '#states' => [
-        'disabled' => [
-          ':input[name="project"]' => ['value' => ''],
-        ],
-      ],
-      '#element_validate' => [
-        [$this, 'projectGenusValidate']
-      ],
-      '#ajax' => [
-        'callback' => [$this, 'buildPreLaunchPanels'],
-        'wrapper' => 'tcp-' . $main_wrapper,
-        'event' => 'change',
-        'disable-refocus' => TRUE,
-        'speed' => 'slow',
-        'effect' => 'none',
-        'progress' => [
-          'type' => 'fullscreen',
-          'message' => '',
-        ],
-      ],
-    ];
-
-    $upload_metadata_met = ($project && $genus) ? TRUE : FALSE;
-
-    $storage = $form_state->getStorage();
-    $validation_result = $storage[self::VALIDATION_RESULT]['project_genus_match'] ?? '';
-
-    // The following elements (html details) are panels to display the
-    // experiment-specific data file template and pre-launch details check. File
-    // template panel appears before the launchpad.
-    $template_details = 'template_details';
-    $form[$main_wrapper][$template_details] = [
-      '#type' => 'details',
-      '#title' => 'Data Collection Template File',
-      '#open' => FALSE,
-      '#attributes' => ['id' => 'tcp-datatemplate-details'],
-      'content' => [
-        'default' => [],
-      ],
-    ];
-
-    if ($upload_metadata_met === TRUE && empty($validation_result)) {
-      $datatemplate_headers = [
-        '#markup' => $this->describeUploadFileFormat(),
-        'quick_download_template' => [
-          '#type' => 'link',
-          '#title' => 'Download Template File',
-          '#url' => URL::fromRoute('<front>'),
-          '#attributes' => [
-            'class' => ['button', 'button--small', 'tcp-details-header-button'],
-          ],
-        ],
-      ];
-
-      $form[$main_wrapper][$template_details]['content'] = $datatemplate_headers;
-    }
-
-    $launchpad_details = 'launchpad_details';
-    $form[$main_wrapper][$launchpad_details] = [
-      '#type' => 'details',
-      '#title' => 'Upload Phenotypes',
-      '#open' => TRUE,
-      '#attributes' => ['id' => ['tcp-launchpad-details']],
-      'content' => [
-        'default' => [
-          '#markup' => 'Please enter a Research Experiment and select its corresponding Genus to proceed.',
-        ],
-      ],
-    ];
-
-    if ($upload_metadata_met === TRUE && empty($validation_result)) {
-      $launchpad_metadata = $this->buildLaunchpadMetadata(
-        $this->stripPkeyIdFromAutocompleteValue($project),
-        $genus,
-        $enable_change = TRUE
-      );
-
-      // Build launchpad controls.
-      $launchpad_controls = [];
-
-      $controls_wrapper = 'controls_wrapper';
-      $launchpad_controls[$controls_wrapper] = [
-        '#type' => 'container',
-        '#attributes' => ['class' => ['container-inline', 'tcp-launchpad-controls']],
-      ];
-
-      // Left-side controls placement, including the option to create a backup.
-      $controls_left = 'controls_align_left';
-      $launchpad_controls[$controls_wrapper][$controls_left] = [
-        '#type' => 'container',
-        'content' => [
-          'title' => [
-            '#markup' => 'Create a backup for user after upload '
-            . sprintf($fa_help, 'Create a backup of the data file provided in the user account specified below once the upload is complete.')
-            . '<br />',
-          ],
-        ],
-      ];
-
-      $launchpad_controls[$controls_wrapper][$controls_left]['create_backup'] = [
-        '#type' => 'checkbox',
-        '#title' => '<i class="fa-regular fa-user fa-lg"></i>' . $this->service_UserAccount->getAccountName(),
-        '#title_display' => 'after',
-        '#default_value' => 1,
-        '#attributes' => [
-          'onclick' => 'if (!this.checked && !confirm(\'Are you sure you want to uncheck this?\')) { this.checked = true; }',
-        ],
-      ];
-
-      // Right-side controls placement, including data type radio button and
-      // continue to file upload button.
-      $controls_right = 'controls_align_right';
-      $launchpad_controls[$controls_wrapper][$controls_right] = [
-        '#type' => 'container',
-        '#attributes' => ['class' => 'container-inline'],
-        'content' => [
-          'title' => [
-            '#markup' => 'Data type '
-            . sprintf($fa_help, 'Select the phenotype data type your are uploading. Choose Published if the data has been processed and sanitized for publication; otherwise, choose Unpublished.')
-            . '<br />',
-          ],
-        ],
-      ];
-
-      // @TODO: using phenotype CRUD service data type - module mapping array,
-      // check the module corresponding to a data type and create an option only
-      // if the module for the data type is enabled.
-      $launchpad_controls[$controls_wrapper][$controls_right]['data_type'] = [
-        '#type' => 'radios',
-        '#title' => NULL,
-        '#title_display' => 'invisible',
-        '#description' => NULL,
-        '#theme_wrappers' => [],
-        '#default_value' => 'raw',
-        '#options' => [
-          'raw' => 'Unpublished',
-          'analyzed' => 'Published',
-        ],
-        '#prefix' => '<div id="tcp-segmented-button-wrapper"><div id="tcp-segmented-button">',
-        '#suffix' => '</div></div>',
-      ];
-
-      $launchpad_controls[$controls_wrapper][$controls_right]['goto_upload'] = [
-        '#type' => 'link',
-        '#title' => 'Continue to File Upload',
-        '#url' => Url::fromRoute('<front>'),
-        '#attributes' => [
-          'style' => 'margin: 0;',
-          'class' => ['button', 'button--primary', 'button--small'],
-          'target' => '_blank',
-        ],
-      ];
-
-      $form[$main_wrapper][$launchpad_details]['content'] = $launchpad_metadata + $launchpad_controls;
-    }
-  }
-
-  /**
-   * Build launchpad metadata details (no controls) render array.
-   *
-   * This creates a reusable section that summarizes the metadata inputs to the
-   * importer, namely, Research Experiment and Genus.
-   *
-   * @param string $project_name
-   *   The name or title of the research experiment.
-   * @param string $genus
-   *   The name of the genus.
-   * @param bool $enable_change
-   *   Indicate whether the summary contains a link to reset the launchpad form.
-   *   Default to TRUE, add a reset link.
-   *
-   * @return array
-   *   Render array containing an icon, a title text, the research experiment
-   *   name, genus name, and optional reset form link (titled change).
-   */
-  protected function buildLaunchpadMetadata(string $project_name, string $genus, bool $enable_change = TRUE): array {
-
-    $launchpad_metadata = [];
-
-    $launchpad_metadata['metadata_container'] = [
-      '#type' => 'container',
-      '#attributes' => ['class' => ['tcp-launchpad-metadata']],
-      'content' => [
-        'fa_check' => [
-          '#type' => 'html_tag',
-          '#tag' => 'i',
-          '#attributes' => ['class' => ['fa-regular', 'fa-circle-check']],
-        ],
-        'title' => [
-          '#type' => 'html_tag',
-          '#tag' => 'small',
-          '#value' => 'Upload phenotypes to Research Experiment and Genus:',
-        ],
-        'project_name' => [
-          '#type' => 'html_tag',
-          '#tag' => 'h6',
-          '#value' => $project_name,
-        ],
-        'genus' => [
-          '#type' => 'html_tag',
-          '#tag' => 'span',
-          '#value' => '<small class="marker">' . $genus . '</small>&nbsp;',
-          '#attributes' => ['class' => ['views-field']],
-        ],
-        'change_link' => [
-          '#type' => 'link',
-          '#title' => '(change)',
-          '#url' => Url::fromRoute('<current>'),
-          '#access' => $enable_change,
-          '#attributes' => [
-            'onclick' => 'return confirm(\'Are you sure you want to proceed?\')',
-          ],
-        ],
-      ],
-    ];
-
-    return $launchpad_metadata;
-  }
-
-  /**
-   * Load all oragnism.
-   *
-   * Retrieve all distinct genus for use as default select options in genus
-   * select field instead of pulling all configured genus. This is to allow the
-   * project autocomplete field to suggest project not configured for phenotypes
-   * since the field has no restriction on projects being suggested.
-   *
-   * @return void
-   */
-  protected function loadDefaultGenusOptions() {
-
-    $organism = $this->chado_connection->select('1:organism', 'o')
-      ->fields('o', ['genus'])
-      ->orderBy('genus')
-      ->distinct()
-      ->execute()
-      ->fetchAllKeyed(0, 0);
-
-    return $organism ?: [];
-  }
-
-  /**
-   * Strip the PkeyId from the returned value of project autocomplete.
-   *
-   * Format: Project/Research Experiment name (PkeyId)
-   *
-   * @param string $value
-   *   The value returned by project autocomplete field.
-   *
-   * @return string
-   *   The text value without the PkeyId.
-   */
-  protected function stripPkeyIdFromAutocompleteValue(string $value): string {
-
-    if ($value) {
-      $value = trim(preg_replace('/\([0-9]\)$/', '', $value));
-    }
-
-    return $value;
-  }
-
-  /**
-   * Page that make up the pre-upload file readiness check.
-   */
-  public function buildImporterPreuploadPage(array &$form) {
-
-    dpm('preupload');
-  }
-
-  /**
    * {@inheritdoc}
    */
   public function formSubmit($form, &$form_state) {
@@ -715,7 +536,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * {@inheritdoc}
    */
   public function formValidate($form, &$form_state) {
-
+     $form_state->setRebuild();
   }
 
   /**
@@ -735,12 +556,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $form_state_values = $form_state->getValues();
 
       // Ignore validation if genus is not set. This could be selecting the
-      // default option of 'Select a Genus'.
+      // default option (Select a Genus).
       if (empty($form_state_values['genus'])) {
         return;
       }
 
-      $form_state_values['project'] = $this->stripPkeyIdFromAutocompleteValue($form_state_values['project']);
+      $form_state_values['project'] = $this
+        ->stripPkeyIdFromAutocompleteValue($form_state_values['project']);
 
       $failures[$validator] = $this->service_validatorPluginManager
         ->createInstance($validator)
@@ -764,6 +586,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         $form_state->setStorage($storage);
       }
     }
+
+    $form_state->setRebuild();
   }
 
   /**
@@ -775,9 +599,17 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   }
 
   /**
-   * AJAX callback: update and referesh launchpad to build upload panels.
+   * AJAX callback: update and referesh launchpad to build launchpad panels.
    */
-  public function buildPreLaunchPanels(array &$form, FormStateInterface &$form_state) {
+  public function buildImporterLaunchpadPanels(array &$form, FormStateInterface $form_state) {
+
+    return $form[self::MAIN_FORM_WRAPPER];
+  }
+
+  /**
+   * AJAX callback: capture metadata input.
+   */
+  public function captureMetadataInput(array &$form, FormStateInterface $form_state) {
 
     return $form[self::MAIN_FORM_WRAPPER];
   }
@@ -842,6 +674,111 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     ];
 
     return \Drupal::service('renderer')->renderInIsolation($build);
+  }
+
+  /**
+   * Build launchpad metadata details (no controls) render array.
+   *
+   * This creates a reusable section that summarizes the metadata inputs to the
+   * importer, namely, Research Experiment and Genus.
+   *
+   * @param string $project_name
+   *   The name or title of the research experiment.
+   * @param string $genus
+   *   The name of the genus.
+   * @param bool $enable_change
+   *   Indicate whether the summary contains a link to reset the launchpad form.
+   *   Default to TRUE, add a reset link.
+   *
+   * @return array
+   *   Render array containing an icon, a title text, the research experiment
+   *   name, genus name, and optional reset form link (titled change).
+   */
+  protected function buildMetadataInputSummary(string $project_name, string $genus, bool $enable_change = TRUE): array {
+
+    $metadata_summary = [];
+
+    $metadata_summary_wrapper = 'metadata_summary_wrapper';
+    $metadata_summary[$metadata_summary_wrapper] = [
+      '#type' => 'container',
+      '#attributes' => ['class' => ['tcp-' . $metadata_summary_wrapper]],
+      'content' => [
+        'fa_check' => [
+          '#type' => 'html_tag',
+          '#tag' => 'i',
+          '#attributes' => ['class' => ['fa-regular', 'fa-circle-check']],
+        ],
+        'title' => [
+          '#type' => 'html_tag',
+          '#tag' => 'small',
+          '#value' => 'Upload phenotypes to Research Experiment and Genus:',
+        ],
+        'project_name' => [
+          '#type' => 'html_tag',
+          '#tag' => 'h6',
+          '#value' => $project_name,
+        ],
+        'genus' => [
+          '#type' => 'html_tag',
+          '#tag' => 'span',
+          '#value' => '<small class="marker">' . $genus . '</small>&nbsp;',
+          '#attributes' => ['class' => ['views-field']],
+        ],
+        'change_link' => [
+          '#type' => 'link',
+          '#title' => '(change)',
+          '#url' => Url::fromRoute('<current>'),
+          '#access' => $enable_change,
+          '#attributes' => [
+            'onclick' => 'return confirm(\'Are you sure you want to proceed?\')',
+          ],
+        ],
+      ],
+    ];
+
+    return $metadata_summary;
+  }
+
+  /**
+   * Load all oragnism.
+   *
+   * Retrieve all distinct genus for use as default select options in genus
+   * select field instead of pulling all configured genus. This is to allow the
+   * project autocomplete field to suggest project not configured for phenotypes
+   * since the field has no restriction on projects being suggested.
+   *
+   * @return void
+   */
+  protected function loadDefaultGenusOptions() {
+
+    $organism = $this->chado_connection->select('1:organism', 'o')
+      ->fields('o', ['genus'])
+      ->orderBy('genus')
+      ->distinct()
+      ->execute()
+      ->fetchAllKeyed(0, 0);
+
+    return $organism ?: [];
+  }
+
+  /**
+   * Strip the PkeyId from the returned value of project autocomplete.
+   *
+   * Format: Project/Research Experiment name (PkeyId)
+   *
+   * @param string $value
+   *   The value returned by project autocomplete field.
+   *
+   * @return string
+   *   The text value without the PkeyId.
+   */
+  protected function stripPkeyIdFromAutocompleteValue(string $value): string {
+
+    if ($value) {
+      $value = trim(preg_replace('/\([0-9]\)$/', '', $value));
+    }
+
+    return $value;
   }
 
 }
