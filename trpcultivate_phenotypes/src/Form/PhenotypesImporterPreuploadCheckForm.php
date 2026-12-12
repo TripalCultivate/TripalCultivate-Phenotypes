@@ -98,43 +98,56 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
     $form['#attached']['library'] = ['trpcultivate_phenotypes/importer-launchpad'];
 
     $passport_data_columns = TripalCultivatePhenotypesImporter::PASSPORT_DATA_COLUMNS;
-    $this->service_PhenoCombo->setExperiment($project_id);
+    $this->service_PhenoCombo->setExperiment($metadata['project_id']);
     $experiment_phenocombos = $this->service_PhenoCombo
-      ->getAllExperimentPhenoCombos($genus, ['format' => 'header']);
+      ->getAllExperimentPhenoCombos($metadata['genus'], ['format' => 'header']) ?? [];
+
+    $column_headers = array_merge($passport_data_columns, $experiment_phenocombos);
 
     $this->messenger()
-      ->addStatus('Please verify that your phenotype data file meets the column header requirements.');
+      ->addStatus(
+        $this->t(
+          'Please verify that your <u>@data_type</u> phenotype data file meets the column header requirements.',
+          ['@data_type' => $data_type_mapping[$data_type]]
+        )
+      );
 
-    $modalwin_wrapper = 'modalwin_wrapper';
-    $form[$modalwin_wrapper] = [
+    $modalwin_header_wrapper = 'modalwin_header_wrapper';
+    $form[$modalwin_header_wrapper] = [
       '#type' => 'container',
-      '#attributes' => ['id' => 'tcp-' . $modalwin_wrapper]
+      '#attributes' => ['id' => 'tcp-' . $modalwin_header_wrapper],
     ];
 
-    $form[$modalwin_wrapper]['messages'] = [
+    $form[$modalwin_header_wrapper]['messages'] = [
       '#type' => 'status_messages',
     ];
 
-    $header_wrapper = 'header_wrapper';
-    $form[$modalwin_wrapper][$header_wrapper] = [
-      '#type' => 'container',
-      '#attribtues' => ['class' => ['container-inline']],
+    $form[$modalwin_header_wrapper]['header_count'] = [
+      '#markup' => '<h4>' . count($column_headers) . ' Column Headers</h4>',
     ];
 
-    $form[$modalwin_wrapper][$header_wrapper]['header_count'] = [
-      '#type' => 'container',
-      'content' => [
-        '#markup' => '20 <span>Column</span> <span>Headers</span>',
-      ],
-    ];
-
-    $form[$modalwin_wrapper][$header_wrapper]['goto_upload'] = [
-      '#type' => 'container',
-      'content' => [
-        'label' => [
-          '#markup' => '<small>My data file meets all requirements</small>'
+    $rows = [];
+    foreach ($column_headers as $i => $column_header) {
+      $rows[$i] = [
+        ($i + 1),
+        $column_header['name'],
+        [
+          'data' => [
+            '#markup' => '<i class="fa-solid fa-check"></i>',
+            '#allowed_tags' => ['i'],
+          ],
         ],
-        'link' => [],
+      ];
+    }
+
+    $form['content'] = [
+      '#type' => 'container',
+      'content' => [
+        'headers_summary_table' => [
+          '#type' => 'table',
+          '#header' => [],
+          '#rows' => $rows,
+        ],
       ],
     ];
 

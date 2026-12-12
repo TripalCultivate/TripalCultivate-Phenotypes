@@ -174,10 +174,15 @@
 }
 
 /* Modal window */
-#tcp-modalwin_wrapper {
-  margin: 20px 0 0 0;
+#tcp-modalwin_header_wrapper {
+  background-color: light-dark(#FFFFFF, #000000);
+  margin: 0 0 0 0;
+  padding: 10px 0 0 0;
+  position: sticky;
+  top: 0;
+  z-index: 1000;
 }
 
-#tcp-modalwin_wrapper .messages__wrapper button {
+#tcp-modalwin_header_wrapper .messages__wrapper button {
   display: none;
 }

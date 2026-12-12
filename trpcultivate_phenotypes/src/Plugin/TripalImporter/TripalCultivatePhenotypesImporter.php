@@ -600,6 +600,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
             'dialogType' => 'modal',
             'dialog' => [
               'width' => 550,
+              'height' => 600,
               'closeText' => 'Close window',
             ],
             'progress' => [],
