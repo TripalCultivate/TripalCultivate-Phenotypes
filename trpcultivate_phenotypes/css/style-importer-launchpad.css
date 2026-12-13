@@ -176,13 +176,39 @@
 /* Modal window */
 #tcp-modalwin_header_wrapper {
   background-color: light-dark(#FFFFFF, #000000);
+  border-bottom: 1px solid #EAEAEA;
   margin: 0 0 0 0;
-  padding: 10px 0 0 0;
+  padding: 10px 5px 0 5px;
   position: sticky;
+  height: 170px;
   top: 0;
+  width: 100%;
   z-index: 1000;
 }
 
 #tcp-modalwin_header_wrapper .messages__wrapper button {
   display: none;
+}
+
+.gin-layer-wrapper:has(table.tcp-summary-table) {
+  border: none;
+  box-shadow: none;
+  margin-top: 0;
+  padding: 0 5px 0 5px;
+}
+
+.tcp-summary-table td:last-child {
+  width: 12%;
+}
+
+#tcp-preupload-wrapper {
+  bottom: 0;
+  display: flex;
+  background-color: light-dark(#FFFFFF, #000000);
+  gap: 20px;
+  height: 50px;
+  padding: 20px 0;
+  position: sticky;
+  width: 100%;
+  z-index: 1000;
 }

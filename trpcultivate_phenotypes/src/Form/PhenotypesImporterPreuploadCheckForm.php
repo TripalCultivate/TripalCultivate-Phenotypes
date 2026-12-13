@@ -108,7 +108,7 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
       ->addStatus(
         $this->t(
           'Please verify that your <u>@data_type</u> phenotype data file meets the column header requirements.',
-          ['@data_type' => $data_type_mapping[$data_type]]
+          ['@data_type' => ucfirst($data_type_mapping[$data_type])]
         )
       );
 
@@ -123,7 +123,7 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
     ];
 
     $form[$modalwin_header_wrapper]['header_count'] = [
-      '#markup' => '<h4>' . count($column_headers) . ' Column Headers</h4>',
+      '#markup' => '<h4><i class="fa-solid fa-table-columns"></i>' . count($column_headers) . ' Column Headers</h4>',
     ];
 
     $rows = [];
@@ -140,15 +140,28 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
       ];
     }
 
-    $form['content'] = [
+    $form['preupload_content'] = [
       '#type' => 'container',
+      '#attributes' => ['id' => 'tcp-preupload-content'],
       'content' => [
         'headers_summary_table' => [
           '#type' => 'table',
           '#header' => [],
           '#rows' => $rows,
+          '#attributes' => ['class' => ['tcp-summary-table']],
+        ],
+        'preupload' => [
+          '#type' => 'container',
+          '#attributes' => [
+            'class' => ['container-inline'],
+            'id' => 'tcp-preupload-wrapper',
+          ],
+          'content' => [
+            '#markup' => '1',
+          ],
         ],
       ],
+
     ];
 
     return $form;
