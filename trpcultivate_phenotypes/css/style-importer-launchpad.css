@@ -180,7 +180,7 @@
   margin: 0 0 0 0;
   padding: 10px 5px 0 5px;
   position: sticky;
-  height: 170px;
+  height: 190px;
   top: 0;
   width: 100%;
   z-index: 1000;
@@ -190,6 +190,11 @@
   display: none;
 }
 
+#tcp-modalwin_header_wrapper .container-inline .button {
+  margin-right: 0;
+  float: right;
+}
+
 .gin-layer-wrapper:has(table.tcp-summary-table) {
   border: none;
   box-shadow: none;
@@ -197,17 +202,20 @@
   padding: 0 5px 0 5px;
 }
 
+.tcp-summary-table td:first-child {
+  font-size: 0.9em;
+  width: 2%;
+}
+
 .tcp-summary-table td:last-child {
   width: 12%;
 }
 
-#tcp-preupload-wrapper {
-  bottom: 0;
-  display: flex;
+#tcp-modalwin-footer {
   background-color: light-dark(#FFFFFF, #000000);
-  gap: 20px;
-  height: 50px;
-  padding: 20px 0;
+  bottom: 0;
+  height: 20px;
+  padding: 5px 0;
   position: sticky;
   width: 100%;
   z-index: 1000;

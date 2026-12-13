@@ -122,20 +122,51 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
       '#type' => 'status_messages',
     ];
 
-    $form[$modalwin_header_wrapper]['header_count'] = [
-      '#markup' => '<h4><i class="fa-solid fa-table-columns"></i>' . count($column_headers) . ' Column Headers</h4>',
+    $form[$modalwin_header_wrapper]['header_requirements'] = [
+      '#type' => 'container',
+      '#attributes' => ['class' => ['container-inline']],
+      'content' => [
+        'count_wrapper' => [
+          '#type' => 'container',
+          'content' => [
+            '#markup' => '<h4><i class="fa-solid fa-table-columns"></i>' . count($column_headers) . ' Column Headers</h4>',
+          ],
+        ],
+        'button_wrapper' => [
+          '#type' => 'link',
+          '#title' => [
+            '#markup' => '<i class="fa-solid fa-circle-check"></i> ' . 'Continue to File Upload'
+          ],
+          '#url' => Url::fromRoute('<front>'),
+          '#attributes' => [
+            'class' => ['button', 'button--small', 'button--primary'],
+          ],
+        ],
+      ],
     ];
+
+    // A reminder that that first seven columns are passport data column headers
+    // and must be in the order as listed.
+    $ordinals = ['st', 'nd', 'rd', 'th', 'th', 'th', 'th'];
 
     $rows = [];
     foreach ($column_headers as $i => $column_header) {
       $rows[$i] = [
-        ($i + 1),
-        $column_header['name'],
         [
           'data' => [
-            '#markup' => '<i class="fa-solid fa-check"></i>',
-            '#allowed_tags' => ['i'],
+            '#markup' => $ordinals[$i] ? ($i + 1) . '<sup>' . $ordinals[$i] . '</sup>' : '-',
           ],
+        ],
+        [
+          'data' => [
+            '#markup' => '<span class="views-field">
+              <small class="marker">' . $column_header['type'] . '</small></span> ' . $column_header['name'],
+          ],
+        ],
+        [
+          'data' => [
+            '#markup' => '<i class="fa-solid fa-check"></i>'
+          ]
         ],
       ];
     }
@@ -149,19 +180,13 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
           '#header' => [],
           '#rows' => $rows,
           '#attributes' => ['class' => ['tcp-summary-table']],
+          '#allowed_tags' => ['i', 'span', 'small'],
         ],
         'preupload' => [
           '#type' => 'container',
-          '#attributes' => [
-            'class' => ['container-inline'],
-            'id' => 'tcp-preupload-wrapper',
-          ],
-          'content' => [
-            '#markup' => '1',
-          ],
+          '#attributes' => ['id' => 'tcp-modalwin-footer'],
         ],
       ],
-
     ];
 
     return $form;
