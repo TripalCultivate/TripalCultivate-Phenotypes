@@ -16,6 +16,7 @@
 .tcp-metadata_field_container {
   border: 1px solid var(--gin-border-color);
   border-radius: var(--gin-border-m);
+  margin-bottom: 15px;
   padding: var(--gin-spacing-m);
   position: relative;
 }
@@ -34,6 +35,14 @@
   right: var(--gin-spacing-m);
   top: 35%;
   width: 19.25%;
+}
+
+.tcp-context-icon {
+  color: #CCCCCC;
+  font-size: 1.2em;
+  position: absolute;
+  top: 10px;
+  right: 10px;
 }
 
 /* Panels */
@@ -81,31 +90,31 @@
 }
 
 /* Launchpad fields and buttons (Left - Right). */
-.tcp-controls_wrapper {
+#tcp-controls_wrapper {
   display: flex;
   gap: 1%;
   margin: 45px 0 0 5px;
 }
 
-.tcp-controls_wrapper > div:first-child {
+#tcp-controls_wrapper > div:first-child {
   flex: 1;
   width: 100%;
 }
 
-.tcp-controls_wrapper > div:nth-child(2) {
+#tcp-controls_wrapper > div:nth-child(2) {
   flex: 0 1 auto;
   width: fit-content;
 }
 
-.tcp-controls_wrapper > div:first-child div {
+#tcp-controls_wrapper > div:first-child div {
   padding: 10px 0 0 0;
 }
 
-.tcp-controls_wrapper > div:first-child div label {
+#tcp-controls_wrapper > div:first-child div label {
   font-size: 1.1em;
 }
 
-.tcp-controls_wrapper label::after {
+#tcp-controls_wrapper label::after {
   content: none !important;
 }
 
@@ -180,7 +189,7 @@
   margin: 0 0 0 0;
   padding: 10px 5px 0 5px;
   position: sticky;
-  height: 190px;
+  height: 210px;
   top: 0;
   width: 100%;
   z-index: 1000;
@@ -190,9 +199,15 @@
   display: none;
 }
 
-#tcp-modalwin_header_wrapper .container-inline .button {
+#tcp-upload-ready-button {
   margin-right: 0;
   float: right;
+}
+
+.tcp-button-disabled {
+  cursor: not-allowed;
+  opacity: 0.3;
+  pointer-events: none;
 }
 
 .gin-layer-wrapper:has(table.tcp-summary-table) {
@@ -208,7 +223,7 @@
 }
 
 .tcp-summary-table td:last-child {
-  width: 12%;
+  width: 10%;
 }
 
 #tcp-modalwin-footer {

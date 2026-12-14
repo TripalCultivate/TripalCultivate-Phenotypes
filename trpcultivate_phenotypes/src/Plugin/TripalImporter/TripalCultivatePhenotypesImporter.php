@@ -62,6 +62,14 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   private const VALIDATION_RESULT = 'validation_result';
 
   /**
+   * Class property to hold passport data column headers and experiment
+   * PhenoCombos (as header).
+   *
+   * @var array
+   */
+  private array $headers = [];
+
+  /**
    * Headers required by this importer.
    *
    * @var array
@@ -116,12 +124,28 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   ];
 
   /**
-   * Class property to hold passport data column headers and experiment
-   * PhenoCombos (as header).
+   * Phenotype importer route definitions.
    *
    * @var array
    */
-  private array $headers = [];
+  public const PHENOTYPE_IMPORTER_ROUTE = [
+    'route' => 'tripal.data_loaders_tripalimporter',
+    'plugin_id' => 'trpcultivate-phenotypes-importer',
+  ];
+
+  /**
+   * Phenotypes importer metadata payload keys.
+   *
+   * The metadata payload collected by the launchpad and passed to the file
+   * importer is expected to contain the following keys:
+   * - 'project_id': the research experiment (project) project id number.
+   * - 'genus': genus name.
+   * - 'backup': whether to create a user backup (1 - yes, 0 - no).
+   * - 'data_type': either raw or analyzed.
+   *
+   * @var array
+   */
+  public const REQUIRED_METADATA_KEYS = ['project_id', 'genus', 'backup', 'data_type'];
 
   /**
    * The name of the main form wrapper element.
@@ -136,6 +160,22 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * @var string
    */
   protected string $data_file_url = '';
+
+  /**
+   * Access flag to indicate if importer is ready for a file upload.
+   *
+   * @var bool
+   */
+  protected bool $file_upload_access = TRUE;
+
+  /**
+   * The phenotypes data type context.
+   *
+   * Either raw or analyzed.
+   *
+   * @var string
+   */
+  protected string $phenotype_context;
 
   /**
    * Constructs the phenotypes importer.
@@ -288,6 +328,18 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
   /**
    * {@inheritDoc}
+   *
+   * Data file import workflow:
+   * On intital page load, the importer checks for the presence of a metadata
+   * payload. If none is found, the launchpad interface is displayed to allow
+   * user enter the required metadata (research experiment, genus, and etc.).
+   *
+   * Before proceeding to file upload, a rediness check modal window prompts the
+   * user to review and verify the column header requirements. The Continue
+   * button submits the metdata provided.
+   *
+   * Once the importer detects the metadata payload, it grants acces to the file
+   * upload component, allowing user to proceed with the uploading of data file.
    */
   public function form($form, &$form_state) {
 
@@ -308,12 +360,14 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $form[$main_wrapper] = [
       '#type' => 'container',
       '#attributes' => ['id' => 'tcp-' . $main_wrapper],
+      '#weight' => -99,
     ];
 
     // @TODO: update the #url attribute to point to KP knowledgebase.
     $form[$main_wrapper]['quick_links'] = [
       '#type' => 'container',
       '#attributes' => ['id' => 'tcp-quick-links'],
+      'recheck' => [],
       'help' => [
         'link' => [
           '#type' => 'link',
@@ -339,12 +393,14 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     $request = $this->service_RequestStack->getCurrentRequest();
     $payload = $request->query->get('payload', NULL);
-    $file_upload_access = TRUE;
 
     // Build launchpad. The importer has no metadata input payload.
     if (is_null($payload) || empty($payload)) {
-      $file_upload_access = FALSE;
+      $this->file_upload_access = FALSE;
       $fa_help = '<i class="fa-regular fa-circle-question" title="%s"></i>';
+
+      // Build metadata input as value becomes available.
+      $metadata_payload = [];
 
       // Container for metadata fields, including Research Experiment and Genus.
       $metadata_field_container = 'metadata_field_container';
@@ -404,6 +460,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       }
 
       $project_id = ChadoProjectAutocompleteController::getPkeyId($project_val) ?? 0;
+      $metadata_payload['project_id'] = $project_id;
+
       if ($project_val && $project_id) {
         $project_genus = $this->service_GenusProject->getGenusOfProject($project_id);
         $genus_options = empty($project) ? [] : array_combine($project_genus, $project_genus);
@@ -418,6 +476,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       ];
 
       $genus_val = $form_state->getValue($genus, 0);
+      $metadata_payload['genus'] = $genus_val;
+
       $form[$main_wrapper][$metadata_field_container][$genus_wrapper][$genus] = [
         '#type' => 'select',
         '#name' => $genus,
@@ -504,16 +564,21 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         ];
 
         // Metadata input summary.
-        $project_name = $this->stripPkeyIdFromAutocompleteValue($project_val);
         $form[$main_wrapper][$launchpad_details]['content'] = $this
-          ->buildMetadataInputSummary($project_name, $genus_val, $enable_change = TRUE);
+          ->buildMetadataInputSummary($metadata_payload, $enable_change = TRUE);
 
         // Launchpad fields and button.
         $controls_wrapper = 'controls_wrapper';
         $form[$main_wrapper][$launchpad_details][$controls_wrapper] = [
           '#type' => 'container',
-          '#attributes' => ['class' => ['container-inline', 'tcp-' . $controls_wrapper]],
+          '#attributes' => [
+            'class' => ['container-inline'],
+            'id' => 'tcp-' . $controls_wrapper,
+          ],
         ];
+
+        // Fields in launchpad details are dynamically added.
+        $user_input = $form_state->getUserInput();
 
         $controls_left = 'controls_align_left';
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left] = [
@@ -527,11 +592,14 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         ];
 
         // The backup field (checkbox).
-        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left]['create_backup'] = [
+        $backup_val = $user_input['data_type'] ?? 0;
+        $metadata_payload['backup'] = $backup_val;
+
+        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left]['backup'] = [
           '#type' => 'checkbox',
           '#title' => '<i class="fa-regular fa-user"></i>' . $this->service_UserAccount->getAccountName(),
           '#title_display' => 'after',
-          '#default_value' => 1,
+          '#default_value' => $backup_val,
           '#attributes' => [
             'onclick' => 'if (!this.checked && !confirm(\'Are you sure you want to uncheck this?\')) { this.checked = true; }',
           ],
@@ -559,12 +627,15 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         // @TODO: using phenotype CRUD service data type - module mapping array,
         // check the module corresponding to a data type and create an option only
         // if the module for the data type is enabled.
+        $data_type_val = $user_input['data_type'] ?? 'raw';
+        $metadata_payload['data_type'] = $data_type_val;
+
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right]['data_type'] = [
           '#type' => 'radios',
           '#title' => NULL,
           '#title_display' => 'invisible',
           '#description' => NULL,
-          '#default_value' => 'raw',
+          '#default_value' => $data_type_val,
           '#options' => [
             'raw' => 'Unpublished',
             'analyzed' => 'Published',
@@ -580,18 +651,14 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           '#suffix' => '</div></div>',
         ];
 
-        // The button to proceed to file upload (link as button).
-        $metadata_payload['metadata_payload'] = self::encodeMetadataPayload([
-          'project_id' => $project_id,
-          'genus' => $genus_val,
-          'data_type' => $form_state->getValue('data_type', 'raw'),
-          'backup' => $form_state->getValue('backup', 1),
-        ]);
-
+        // The button to proceed to pre-upload check window (link as button).
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right]['goto_upload'] = [
           '#type' => 'link',
-          '#title' => 'Continue to File Upload',
-          '#url' => Url::fromRoute('trpcultivate_phenotypes.preupload_check', $metadata_payload),
+          '#title' => 'Upload Phenotypes',
+          '#url' => Url::fromRoute(
+            'trpcultivate_phenotypes.preupload_check',
+            ['metadata_payload' => self::encodeMetadataPayload($metadata_payload)],
+          ),
           '#attributes' => [
             'class' => ['button', 'button--primary', 'button--small'],
             'target' => '_blank',
@@ -599,8 +666,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           '#ajax' => [
             'dialogType' => 'modal',
             'dialog' => [
-              'width' => 550,
-              'height' => 600,
+              'width' => 610,
+              'height' => 620,
               'closeText' => 'Close window',
             ],
             'progress' => [],
@@ -609,15 +676,39 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       }
     }
 
-    // Pre-upload readiness check.
-    $preupload = $request->query->get('preupload', NULL);
-    if ($preupload === 'yes') {
-      $file_upload_access = FALSE;
+    // Build Tripal Importer. The importer has metadata input payload.
+    if ($this->file_upload_access === TRUE) {
+      $metadata = self::decodeMetadataPayload($payload);
+
+      $project_name = ChadoProjectAutocompleteController::getProjectName((int) $metadata['project_id']) ?? '';
+      if (empty($project_name)) {
+        throw new \Exception('Unrecognized research experiment provided.');
+      }
+
+      // @TODO: use phenotype service to verify the data type context.
+      if ($metadata['data_type'] != 'raw' && $metadata['data_type'] != 'analyzed') {
+        throw new \Exception('Unsupported phenotype data type provided.');
+      }
+
+      $form[$main_wrapper]['quick_links']['recheck']['link'] = [
+        '#type' => 'link',
+        '#url' => Url::fromRoute('<front>'),
+        '#title' => 'What does my file need?',
+        '#suffix' => ' | ',
+      ];
+
+      // Set phenotype data type context.
+      $this->phenotype_context = $metadata['data_type'];
+
+      $form[$main_wrapper]['metadata_summary'] = [
+        '#type' => 'container',
+        '#attributes' => ['class' => 'tcp-metadata_field_container'],
+        'content' => $this->buildMetadataInputSummary($metadata, $enable_change = FALSE)
+      ];
     }
 
-    // Build Tripal Importer. The importer has metadata input payload.
-    $form['advanced']['#access'] = $file_upload_access;
-    $form['file']['#access'] = $file_upload_access;
+    $form['file']['#access'] = $this->file_upload_access;
+    $form['advanced']['#access'] = $this->file_upload_access;
 
     // This importer does not support using file sources from existing field.
     // #access: (bool) Whether the element is accessible or not; when FALSE,
@@ -748,6 +839,11 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function describeUploadFileFormat() {
 
+    // No need to display column headers during file upload.
+    if ($this->file_upload_access === TRUE) {
+      return;
+    }
+
     // A template file has been generated and is ready for download.
     $importer_id = $this->pluginDefinition['id'];
 
@@ -804,9 +900,11 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   Render array containing an icon, a title text, the research experiment
    *   name, genus name, and optional reset form link (titled change).
    */
-  protected function buildMetadataInputSummary(string $project_name, string $genus, bool $enable_change = TRUE): array {
+  protected function buildMetadataInputSummary(array $metadata_payload, bool $enable_change = TRUE): array {
 
     $metadata_summary = [];
+
+    $project_name = ChadoProjectAutocompleteController::getProjectName((int) $metadata_payload['project_id']);
 
     $metadata_summary_wrapper = 'metadata_summary_wrapper';
     $metadata_summary[$metadata_summary_wrapper] = [
@@ -831,7 +929,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         'genus' => [
           '#type' => 'html_tag',
           '#tag' => 'span',
-          '#value' => '<small class="marker">' . $genus . '</small>&nbsp;',
+          '#value' => '<small class="marker">' . $metadata_payload['genus'] . '</small>&nbsp;',
           '#attributes' => ['class' => ['views-field']],
         ],
         'change_link' => [
@@ -845,6 +943,29 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         ],
       ],
     ];
+
+    // Extra items when uploading a file with metadata context.
+    if ($this->file_upload_access === TRUE) {
+      // @TODO: reference the phenotype service mapping property.
+      $data_type_mapping = ['raw' => 'unpublished', 'analyzed' => 'published'];
+
+      $metadata_summary[$metadata_summary_wrapper]['content']['data_type'] = [
+        '#type' => 'html_tag',
+        '#tag' => 'span',
+        '#value' => '- <u>' . strtoupper($data_type_mapping[$this->phenotype_context]) . '</u>',
+      ];
+
+      if ($metadata_payload['backup'] == 1) {
+        $metadata_summary[$metadata_summary_wrapper]['content']['backup'] = [
+          '#type' => 'html_tag',
+          '#tag' => 'i',
+          '#attributes' => [
+            'title' => 'Create a backup for user after upload',
+            'class' => ['fa-solid', 'fa-file-circle-check', 'tcp-context-icon'],
+          ],
+        ];
+      }
+    }
 
     return $metadata_summary;
   }
@@ -902,23 +1023,35 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * @return array
    *   The metadata payload items as an associative array keyed by project_id,
    *   genus, data_type, and backup.
+   *
+   * @throws \InvalidArgumentException
+   *   - If metadata payload is an empty array.
+   *   - If metadata payload items does not match expected number of items.
    */
   public static function decodeMetadataPayload(string $metadata_payload) {
 
     if (empty($metadata_payload)) {
        throw new \InvalidArgumentException(
-        'Invalid metadata payload: the metadata payload provided is an empty string value.'
+        'Invalid metadata payload: the metadata payload provided is an empty list.'
       );
     }
 
-    [$project_id, $genus, $data_type, $backup, $route] = explode(',', base64_decode($metadata_payload));
+    $required_metadata_keys = self::REQUIRED_METADATA_KEYS;
+    $raw_metadata = explode(',', base64_decode($metadata_payload));
 
-    return [
-      'project_id' => $project_id,
-      'genus' => $genus,
-      'data_type' => $data_type,
-      'backup' => $backup,
-    ];
+    if (count($raw_metadata) !== count($required_metadata_keys)) {
+      throw new \InvalidArgumentException(
+       'Invalid metadata payload item count: the metadata payload provided does not contain expected items.'
+     );
+    }
+
+    $metadata = [];
+
+    foreach ($required_metadata_keys as $i => $key) {
+      $metadata[$key] = $raw_metadata[$i];
+    }
+
+    return $metadata;
   }
 
   /**
@@ -931,6 +1064,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * @return array
    *   A Base64-encoded string representation of a comma-comma separated value
    *   comprising of the project_id, genus, data type, and backup.
+   *
+   * @throws \InvalidArgumentException
+   *   - If metadata payload is an empty array.
    */
   public static function encodeMetadataPayload(array $metadata_payload) {
 
@@ -940,7 +1076,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       );
     }
 
-    return base64_encode(implode(',', array_values($metadata_payload)));
+    $metadata = [];
+
+    foreach (self::REQUIRED_METADATA_KEYS as $key) {
+      $metadata[$key] = $metadata_payload[$key];
+    }
+
+    return base64_encode(implode(',', $metadata));
   }
 
 }

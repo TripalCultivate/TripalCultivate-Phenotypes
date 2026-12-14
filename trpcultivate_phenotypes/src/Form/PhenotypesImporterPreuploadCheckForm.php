@@ -2,10 +2,6 @@
 
 namespace Drupal\trpcultivate_phenotypes\Form;
 
-use Drupal\Core\Ajax\AjaxResponse;
-use Drupal\Core\Ajax\CloseModalDialogCommand;
-use Drupal\Core\Ajax\InvokeCommand;
-use Drupal\Core\Ajax\RedirectCommand;
 use Drupal\Core\Form\FormBase;
 use Drupal\trpcultivate_phenotypes\Service\ExperimentPhenoComboService;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -68,60 +64,69 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
   public function buildForm(array $form, FormStateInterface $form_state, string|null $metadata_payload = NULL) {
 
     if ($metadata_payload === NULL) {
-      $this->tripal_logger
-        ->error('Missing metadata payload: please check if phenotypes importer has submitted values.');
+      $this->tripal_logger->error(
+        'Missing metadata payload: please verify that Phenotypes Importer has submitted the required values.'
+      );
       throw new NotFoundHttpException();
     }
 
     $metadata = TripalCultivatePhenotypesImporter::decodeMetadataPayload($metadata_payload);
+
     $project_id = $metadata['project_id'] ?? '';
     $genus = $metadata['genus'] ?? '';
 
     if (empty($project_id) && empty($genus)) {
-      $this->tripal_logger
-        ->error('Missing project/genus metadata input: please check if phenotypes importer has submitted values for project or genus.');
+      $this->tripal_logger->error(
+        'Missing project/genus metadata input: please verify that Phenotypes Importer has submitted values for research experiment/genus.'
+      );
       throw new NotFoundHttpException();
     }
 
-    $data_type_mapping = [
-      'raw' => 'unpublished',
-      'analyzed' => 'published',
-    ];
+    // @TODO: reference the phenotype service mapping property.
+    $data_type_mapping = ['raw' => 'unpublished', 'analyzed' => 'published'];
 
     $data_type = $metadata['data_type'] ?? '';
     if (!array_key_exists($metadata['data_type'], $data_type_mapping)) {
-      $this->tripal_logger
-        ->error('unsupported data type metadata input: please check if phenotypes importer has submitted values for data type.');
+      $this->tripal_logger->error(
+        'Unsupported data type metadata input. Use ' . implode(',', array_keys($data_type_mapping))
+      );
       throw new NotFoundHttpException();
     }
 
     $form['#attached']['library'] = ['trpcultivate_phenotypes/importer-launchpad'];
 
-    $passport_data_columns = TripalCultivatePhenotypesImporter::PASSPORT_DATA_COLUMNS;
+    // Assemble the column headers where the passport data headers are the first
+    // seven items followed by PhenoCombo labels.
     $this->service_PhenoCombo->setExperiment($metadata['project_id']);
     $experiment_phenocombos = $this->service_PhenoCombo
       ->getAllExperimentPhenoCombos($metadata['genus'], ['format' => 'header']) ?? [];
 
-    $column_headers = array_merge($passport_data_columns, $experiment_phenocombos);
+    $column_headers = array_merge(
+      TripalCultivatePhenotypesImporter::PASSPORT_DATA_COLUMNS,
+      $experiment_phenocombos
+    );
 
-    $this->messenger()
-      ->addStatus(
-        $this->t(
-          'Please verify that your <u>@data_type</u> phenotype data file meets the column header requirements.',
-          ['@data_type' => ucfirst($data_type_mapping[$data_type])]
-        )
-      );
+    // Modal window setup: a brief friendly reminder, title with the continue
+    // button, and the list of column headers for review.
+    $this->messenger()->addStatus(
+      $this->t(
+        'Please verify that your <u>@data_type</u> phenotype data file meets the column header requirements. Scroll up/down to review the column headers to activate the Continue button.',
+        ['@data_type' => ucfirst($data_type_mapping[$data_type])]
+      )
+    );
 
     $modalwin_header_wrapper = 'modalwin_header_wrapper';
     $form[$modalwin_header_wrapper] = [
       '#type' => 'container',
       '#attributes' => ['id' => 'tcp-' . $modalwin_header_wrapper],
+      'content' => [
+        'messages' => ['#type' => 'status_messages'],
+      ],
     ];
 
-    $form[$modalwin_header_wrapper]['messages'] = [
-      '#type' => 'status_messages',
-    ];
-
+    // This button link is disabled on load but will activate upon scroll event.
+    // @see js/importer_launchpad.js
+    $importer_route = TripalCultivatePhenotypesImporter::PHENOTYPE_IMPORTER_ROUTE;
     $form[$modalwin_header_wrapper]['header_requirements'] = [
       '#type' => 'container',
       '#attributes' => ['class' => ['container-inline']],
@@ -132,21 +137,27 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
             '#markup' => '<h4><i class="fa-solid fa-table-columns"></i>' . count($column_headers) . ' Column Headers</h4>',
           ],
         ],
-        'button_wrapper' => [
+        'button_link' => [
           '#type' => 'link',
           '#title' => [
-            '#markup' => '<i class="fa-solid fa-circle-check"></i> ' . 'Continue to File Upload'
+            '#markup' => '<i class="fa-solid fa-arrow-right"></i> ' . 'Continue to File Upload'
           ],
-          '#url' => Url::fromRoute('<front>'),
+          '#url' => Url::fromRoute(
+            $importer_route['route'],
+            ['plugin_id' => $importer_route['plugin_id']],
+            ['query' => ['payload' => $metadata_payload]],
+          ),
           '#attributes' => [
-            'class' => ['button', 'button--small', 'button--primary'],
+            'target' => '_blank',
+            'class' => ['button', 'button--small', 'button--primary', 'tcp-button-disabled'],
+            'id' => 'tcp-upload-ready-button'
           ],
         ],
       ],
     ];
 
-    // A reminder that that first seven columns are passport data column headers
-    // and must be in the order as listed.
+    // The window content. A reminder that that first seven columns are passport
+    // data column headers and must be in the order as shown. Show as 1st - 7th.
     $ordinals = ['st', 'nd', 'rd', 'th', 'th', 'th', 'th'];
 
     $rows = [];
@@ -163,11 +174,7 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
               <small class="marker">' . $column_header['type'] . '</small></span> ' . $column_header['name'],
           ],
         ],
-        [
-          'data' => [
-            '#markup' => '<i class="fa-solid fa-check"></i>'
-          ]
-        ],
+        ['data' => ['#markup' => '<i class="fa-solid fa-check"></i>']],
       ];
     }
 
@@ -182,7 +189,7 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
           '#attributes' => ['class' => ['tcp-summary-table']],
           '#allowed_tags' => ['i', 'span', 'small'],
         ],
-        'preupload' => [
+        'content_footer' => [
           '#type' => 'container',
           '#attributes' => ['id' => 'tcp-modalwin-footer'],
         ],
