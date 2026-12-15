@@ -8,20 +8,21 @@
   Drupal.behaviors.importerLaunchpad = {
     attach(context, settings) {
 
-      // On scroll to scan column header, allow user to continue to file upload.
+      // The button in the modal window that activates after compliance check.
       // @see src/form/PhenotypesImporterPreuploadCheckForm.php
       once('enable-button-on-scroll', '#tcp-upload-ready-button', context)
         .forEach((button) => {
 
           const modal_win = button.closest('#drupal-modal');
 
+          // On scroll of column headers.
           modal_win.addEventListener('scroll', () => {
             if (modal_win.scrollTop > 0) {
               button.classList.remove('tcp-button-disabled');
             }
           }, { passive: true, once: true});
 
-          // Close modal window when button is clicked to continue.
+          // On click of the button, close the modal window.
           button.addEventListener('click', () => {
             Drupal.dialog(modal_win).close();
           });

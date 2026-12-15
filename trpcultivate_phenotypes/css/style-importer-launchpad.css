@@ -170,12 +170,13 @@
 #tcp-data_type_segments input[type="radio"]:checked + label {
   background-color: var(--gin-switch);
   color: light-dark(#FFFFFF, #000000);
+  font-weight: 600;
 }
 
 #tcp-data_type_segments input[type="radio"]:checked + label::before {
   content: "\2713";
-  margin-right: 4px;
   font-size: 1em;
+  margin-right: 4px;
 }
 
 .fa-circle-question {
@@ -184,7 +185,7 @@
 
 /* Modal window */
 #tcp-modalwin_header_wrapper {
-  background-color: light-dark(#FFFFFF, #000000);
+  background-color: light-dark(#FFFFFF, var(--gin-bg-layer));
   border-bottom: 1px solid #EAEAEA;
   margin: 0 0 0 0;
   padding: 10px 5px 0 5px;
@@ -227,9 +228,9 @@
 }
 
 #tcp-modalwin-footer {
-  background-color: light-dark(#FFFFFF, #000000);
+  background: linear-gradient(to bottom, transparent, var(--gin-bg-layer));
   bottom: 0;
-  height: 20px;
+  height: 40px;
   padding: 5px 0;
   position: sticky;
   width: 100%;

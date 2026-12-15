@@ -59,7 +59,9 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
    *
    * @param string $metadata_payload
    *   The importer payload containing references to the active experiment and
-   *   genus, which are used to determine the required column headers.
+   *   genus, which are used to determine the required column headers and other
+   *   user inputs for context.
+   *   @see trpcultivate_phenotypes.routing.yml
    */
   public function buildForm(array $form, FormStateInterface $form_state, string|null $metadata_payload = NULL) {
 
@@ -88,7 +90,7 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
     $data_type = $metadata['data_type'] ?? '';
     if (!array_key_exists($metadata['data_type'], $data_type_mapping)) {
       $this->tripal_logger->error(
-        'Unsupported data type metadata input. Use ' . implode(',', array_keys($data_type_mapping))
+        'Unsupported data type metadata input. Use [' . implode(',', array_keys($data_type_mapping)) . ']'
       );
       throw new NotFoundHttpException();
     }
@@ -106,26 +108,33 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
       $experiment_phenocombos
     );
 
-    // Modal window setup: a brief friendly reminder, title with the continue
+    // Modal window setup: a brief friendly reminder, a title with the continue
     // button, and the list of column headers for review.
+    $button_note = ($metadata['client'] == 'l')
+      ? 'Scroll up/down to review the column headers and activate the Continue button.'
+      : 'Click [X] button to close the window.';
+
     $this->messenger()->addStatus(
       $this->t(
-        'Please verify that your <u>@data_type</u> phenotype data file meets the column header requirements. Scroll up/down to review the column headers to activate the Continue button.',
-        ['@data_type' => ucfirst($data_type_mapping[$data_type])]
+        'Please verify that your <u>@data_type</u> phenotype data file meets the column header requirements. @button_note',
+        [
+          '@data_type' => ucfirst($data_type_mapping[$data_type]),
+          '@button_note' => $button_note,
+        ]
       )
     );
 
+    // Header section of the modal window containing the reminder, column count
+    // and the continue button.
     $modalwin_header_wrapper = 'modalwin_header_wrapper';
     $form[$modalwin_header_wrapper] = [
       '#type' => 'container',
       '#attributes' => ['id' => 'tcp-' . $modalwin_header_wrapper],
-      'content' => [
-        'messages' => ['#type' => 'status_messages'],
-      ],
+      'content' => ['messages' => ['#type' => 'status_messages']],
     ];
 
-    // This button link is disabled on load but will activate upon scroll event.
-    // @see js/importer_launchpad.js
+    // This button link is disabled on load but will activate upon scroll event,
+    // inaccessible in the file upload page.
     $importer_route = TripalCultivatePhenotypesImporter::PHENOTYPE_IMPORTER_ROUTE;
     $form[$modalwin_header_wrapper]['header_requirements'] = [
       '#type' => 'container',
@@ -139,8 +148,9 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
         ],
         'button_link' => [
           '#type' => 'link',
+          '#access' => $metadata['client'] === 'l' ? TRUE : FALSE,
           '#title' => [
-            '#markup' => '<i class="fa-solid fa-arrow-right"></i> ' . 'Continue to File Upload'
+            '#markup' => '<i class="fa-solid fa-arrow-right"></i>' . ' Continue to File Upload',
           ],
           '#url' => Url::fromRoute(
             $importer_route['route'],
@@ -150,7 +160,7 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
           '#attributes' => [
             'target' => '_blank',
             'class' => ['button', 'button--small', 'button--primary', 'tcp-button-disabled'],
-            'id' => 'tcp-upload-ready-button'
+            'id' => 'tcp-upload-ready-button',
           ],
         ],
       ],
@@ -162,6 +172,8 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
 
     $rows = [];
     foreach ($column_headers as $i => $column_header) {
+      // Each row is comprises of the ordinal/index, required/optional
+      // pill-shaped header type, the column header, and a check mark.
       $rows[$i] = [
         [
           'data' => [
@@ -180,7 +192,6 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
 
     $form['preupload_content'] = [
       '#type' => 'container',
-      '#attributes' => ['id' => 'tcp-preupload-content'],
       'content' => [
         'headers_summary_table' => [
           '#type' => 'table',
