@@ -110,7 +110,7 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
 
     // Modal window setup: a brief friendly reminder, a title with the continue
     // button, and the list of column headers for review.
-    $button_note = ($metadata['client'] == 'l')
+    $button_note = ($metadata['client'] == TripalCultivatePhenotypesImporter::CLIENT_LAUNCHPAD)
       ? 'Scroll up/down to review the column headers and activate the Continue button.'
       : 'Click [X] button to close the window.';
 
@@ -148,9 +148,9 @@ class PhenotypesImporterPreuploadCheckForm extends FormBase {
         ],
         'button_link' => [
           '#type' => 'link',
-          '#access' => $metadata['client'] === 'l' ? TRUE : FALSE,
+          '#access' => $metadata['client'] === TripalCultivatePhenotypesImporter::CLIENT_LAUNCHPAD ? TRUE : FALSE,
           '#title' => [
-            '#markup' => '<i class="fa-solid fa-arrow-right"></i>' . ' Continue to File Upload',
+            '#markup' => 'Continue to File Upload <i class="fa-solid fa-arrow-up-right-from-square"></i>',
           ],
           '#url' => Url::fromRoute(
             $importer_route['route'],
