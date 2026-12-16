@@ -13,7 +13,7 @@
       once('enable-button-on-scroll', '#tcp-upload-ready-button', context)
         .forEach((button) => {
 
-          const modal_win = button.closest('#drupal-modal');
+          const modal_win = button.closest('#tcp-modal-window');
 
           // On scroll of column headers.
           modal_win.addEventListener('scroll', () => {
@@ -27,6 +27,18 @@
             Drupal.dialog(modal_win).close();
           });
 
+        });
+
+      // Prevent the form from submitting when entering research experiment then
+      // pressing the enter key.
+      once('no-submit-on-enter', '#tcp-field-project', context)
+        .forEach((field_project) => {
+
+          field_project.addEventListener('keydown', (event) => {
+            if (event.key == 'Enter') {
+              event.preventDefault();
+            }
+          });
         });
     }
 

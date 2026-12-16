@@ -2,12 +2,15 @@
 
 namespace Drupal\trpcultivate_phenotypes\Plugin\TripalImporter;
 
+use Drupal\Core\Ajax\AjaxResponse;
+use Drupal\Core\Ajax\OpenDialogCommand;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Messenger\Messenger;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Render\Renderer;
 use Drupal\Core\Session\AccountProxyInterface;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\Url;
 use Drupal\tripal\Services\TripalFileRetriever;
 use Drupal\tripal\Services\TripalLogger;
@@ -53,6 +56,8 @@ use Symfony\Component\HttpFoundation\RequestStack;
    callback_path: '',
   )]
 class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements ContainerFactoryPluginInterface {
+
+  use StringTranslationTrait;
 
   /**
    * The key to reference the validation result array in Drupal storage system.
@@ -142,8 +147,6 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * - 'genus': genus name.
    * - 'backup': whether to create a user backup (1 - yes, 0 - no).
    * - 'data_type': either raw or analyzed.
-   * - 'client': the source of the payload, L for launchpad.
-   *   @see Drupal\trpcultivate_phenotypes\Plugin\TripalImporter\TripalCultivatePhenotypesImporter::CLIENT_LAUNCHPAD
    *
    * @var array
    */
@@ -152,17 +155,16 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     'genus',
     'backup',
     'data_type',
-    'client',
   ];
 
   /**
-   * Launchpad request source identifier.
+   * Phenotypes importer metadata payload.
    *
-   * The single-character value keeps the metadata payload encoding compact.
+   * Metadata keys supported are defined by the constant REQUIRED_METADATA_KEYS.
    *
-   * @var string
+   * @var array
    */
-  public const CLIENT_LAUNCHPAD = 'L';
+  protected array $metadata_payload;
 
   /**
    * The name of the main form wrapper element.
@@ -354,6 +356,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     // AJAX library dependencies.
     $form['#attached']['library'] = [
+      'core/drupal.ajax',
       'core/drupal.dialog',
       'core/drupal.dialog.ajax',
       'trpcultivate/describe-header-window',
@@ -375,18 +378,11 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $button_small_primary = ['button', 'button--small', 'button--primary'];
     $fa_help = '<i class="fa-regular fa-circle-question" title="%s"></i>';
 
-    $modal_window = [
-      'dialogType' => 'modal',
-      'dialog' => ['width' => 610, 'height' => 620],
-      'progress' => [],
-    ];
-
     // @TODO: update the #url attribute to point to KP knowledgebase.
     $form[$main_wrapper][$quicklinks_wrapper] = [
       '#type' => 'container',
       '#attributes' => ['id' => 'tcp-quick-links'],
       'content' => [
-        'recheck' => [],
         'help' => [
           'link' => [
             '#type' => 'link',
@@ -396,6 +392,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
             ],
           ],
         ],
+        'file_requirements' => [],
       ],
     ];
 
@@ -422,7 +419,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $this->file_upload_access = FALSE;
 
       // Build metadata payload as input value becomes available.
-      $metadata_payload = [];
+      $this->metadata_payload = [];
 
       // Container for metadata fields, including Research Experiment and Genus.
       $metadata_field_container = 'metadata_field_container';
@@ -451,6 +448,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           'placeholder' => 'Research Experiment e.g., AGILE: Application of Genomic Innovation in the Lentil Economy',
           'autofocus' => 'autofocus',
           'onClick' => 'this.select()',
+          'id' => 'tcp-field-project',
         ],
         '#autocomplete_route_name' => 'tripal_chado.generic_autocomplete',
         '#autocomplete_route_parameters' => [
@@ -482,7 +480,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       }
 
       $project_id = ChadoProjectAutocompleteController::getPkeyId($project_val) ?? 0;
-      $metadata_payload['project_id'] = $project_id;
+      $this->metadata_payload['project_id'] = $project_id;
 
       if ($project_val && $project_id) {
         $project_genus = $this->service_GenusProject->getGenusOfProject($project_id);
@@ -498,7 +496,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       ];
 
       $genus_val = $form_state->getValue($genus, 0);
-      $metadata_payload[$genus] = $genus_val;
+      $this->metadata_payload[$genus] = $genus_val;
 
       $form[$main_wrapper][$metadata_field_container][$genus_wrapper][$genus] = [
         '#type' => 'select',
@@ -590,7 +588,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         ];
 
         // Metadata input summary.
-        $form[$main_wrapper][$launchpad_details]['content'] = $this->buildMetadataInputSummary($metadata_payload);
+        $form[$main_wrapper][$launchpad_details]['content'] = $this->buildMetadataInputSummary($this->metadata_payload);
 
         // Launchpad fields and button.
         $controls_wrapper = 'controls_wrapper';
@@ -623,7 +621,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         // 1 - create a backup.
         $trigger_el = $form_state->getTriggeringElement()['#name'] ?? '';
         $backup_val = ($trigger_el == 'genus') ? 1 : $backup_val;
-        $metadata_payload['backup'] = $backup_val;
+        $this->metadata_payload['backup'] = $backup_val;
 
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left]['backup'] = [
           '#type' => 'checkbox',
@@ -658,7 +656,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         // check the module corresponding to a data type and create options only
         // if the module for the data type is enabled.
         $data_type_val = $user_input['data_type'] ?? 'raw';
-        $metadata_payload['data_type'] = $data_type_val;
+        $this->metadata_payload['data_type'] = $data_type_val;
 
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right]['data_type'] = [
           '#type' => 'radios',
@@ -683,19 +681,16 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         ];
 
         // The button to proceed to pre-upload check window (link as button).
-        $metadata_payload['client'] = self::CLIENT_LAUNCHPAD;
-        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right]['goto_upload'] = [
-          '#type' => 'link',
-          '#title' => 'Upload Phenotypes',
-          '#url' => Url::fromRoute(
-            'trpcultivate_phenotypes.preupload_check',
-            ['metadata_payload' => self::encodeMetadataPayload($metadata_payload)],
-          ),
-          '#attributes' => [
-            'class' => $button_small_primary,
-            'target' => '_blank',
+        $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_right]['launch_modal'] = [
+          '#type' => 'button',
+          '#value' => 'Upload Phenotypes',
+          '#attributes' => ['class' => $button_small_primary],
+          '#client' => 'launchpad',
+          '#ajax' => [
+            'callback' => [$this, 'launchModalWindow'],
+            'event' => 'click',
+            'progress' => [],
           ],
-          '#ajax' => $modal_window,
         ];
       }
     }
@@ -704,6 +699,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     // The importer has metadata input payload - prepare file upload interface.
     if ($this->file_upload_access === TRUE) {
       $metadata = self::decodeMetadataPayload($payload);
+      $this->metadata_payload = $metadata;
 
       $project_name = ChadoProjectAutocompleteController::getProjectName((int) $metadata['project_id']) ?? '';
       if (empty($project_name)) {
@@ -715,16 +711,17 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         throw new \Exception('Unsupported phenotype data type provided.');
       }
 
-      $metadata['client'] = 'F';
-      $form[$main_wrapper][$quicklinks_wrapper]['content']['recheck']['link'] = [
-        '#type' => 'link',
-        '#url' => Url::fromRoute(
-          'trpcultivate_phenotypes.preupload_check',
-          ['metadata_payload' => self::encodeMetadataPayload($metadata)]
-        ),
-        '#title' => 'What does my file need?',
-        '#suffix' => ' | ',
-        '#ajax' => $modal_window,
+      $form[$main_wrapper][$quicklinks_wrapper]['content']['file_requirements']['button'] = [
+        '#type' => 'button',
+        '#value' => 'What should my file include?',
+        '#attributes' => ['class' => ['button--small']],
+        '#prefix' => '&nbsp;&nbsp;&nbsp;&nbsp;',
+        '#client' => 'file_upload',
+        '#ajax' => [
+          'callback' => [$this, 'launchModalWindow'],
+          'event' => 'click',
+          'progress' => [],
+        ],
       ];
 
       // Build metadata summary without option to change values.
@@ -838,6 +835,149 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   public function captureMetadataInput(array &$form, FormStateInterface $form_state) {
 
     return $form[self::MAIN_FORM_WRAPPER]['launchpad_details']['controls_wrapper'];
+  }
+
+  /**
+   * AJAX callback: launch modal window.
+   */
+  public function launchModalWindow(array &$form, FormStateInterface $form_state) {
+
+    $response = new AjaxResponse();
+
+    // Modal window options.
+    $selector = '#tcp-modal-window';
+    $window_title = 'Phenotypes Importer';
+    $options = ['modal' => TRUE, 'height' => 620, 'width' => 620];
+
+    $metadata = $this->metadata_payload;
+
+    // @TODO: reference the phenotype service mapping property.
+    $data_type_mapping = ['raw' => 'unpublished', 'analyzed' => 'published'];
+
+    // Assemble the column headers where the passport data headers are the first
+    // seven items followed by PhenoCombo labels.
+    $this->service_PhenoCombo->setExperiment($metadata['project_id']);
+    $experiment_phenocombos = $this->service_PhenoCombo
+      ->getAllExperimentPhenoCombos($metadata['genus'], ['format' => 'header']) ?? [];
+
+    $column_headers = array_merge(
+      TripalCultivatePhenotypesImporter::PASSPORT_DATA_COLUMNS,
+      $experiment_phenocombos
+    );
+
+    // The source of the request.
+    $client = $form_state->getTriggeringElement()['#client'];
+
+    // Modal window setup: a brief friendly reminder, a title with the continue
+    // button, and the list of column headers for review.
+    $button_note = ($client == 'launchpad')
+      ? 'Scroll up/down to review the column headers and activate the Continue button.'
+      : 'Click [X] button to close the window.';
+
+    $content = [];
+
+    // Header section of the modal window containing the reminder, column count
+    // and the continue button.
+    $modalwin_header_wrapper = 'modalwin_header_wrapper';
+    $content[$modalwin_header_wrapper] = [
+      '#type' => 'container',
+      '#attributes' => ['id' => 'tcp-' . $modalwin_header_wrapper],
+      'content' => [
+        'messages' => [
+          '#theme' => 'status_messages',
+          '#message_list' => [
+            'status' => [
+              $this->t(
+                'Please verify that your <u>@data_type</u> phenotype data file meets the column header requirements. @button_note',
+                [
+                  '@data_type' => ucfirst($data_type_mapping[$metadata['data_type']]),
+                  '@button_note' => $button_note,
+                ]
+              )
+            ],
+          ],
+          '#status_headings' => [
+            'status' => 'Pre-upload Check',
+          ],
+        ]
+      ],
+    ];
+
+    // This button link is disabled on load but will activate upon scroll event,
+    // inaccessible in the file upload page.
+    $importer_route = TripalCultivatePhenotypesImporter::PHENOTYPE_IMPORTER_ROUTE;
+    $content[$modalwin_header_wrapper]['header_requirements'] = [
+      '#type' => 'container',
+      '#attributes' => ['class' => ['container-inline']],
+      'content' => [
+        'count_wrapper' => [
+          '#type' => 'container',
+          'content' => [
+            '#markup' => '<h4><i class="fa-solid fa-table-columns"></i>' . count($column_headers) . ' Column Headers</h4>',
+          ],
+        ],
+        'button_link' => [
+          '#type' => 'link',
+          '#access' => ($client === 'launchpad') ? TRUE : FALSE,
+          '#title' => [
+            '#markup' => 'Continue to File Upload <i class="fa-solid fa-arrow-up-right-from-square"></i>',
+          ],
+          '#url' => Url::fromRoute(
+            $importer_route['route'],
+            ['plugin_id' => $importer_route['plugin_id']],
+            ['query' => ['payload' => $this->encodeMetadataPayload($this->metadata_payload)]],
+          ),
+          '#attributes' => [
+            'target' => '_blank',
+            'class' => ['button', 'button--small', 'button--primary', 'tcp-button-disabled'],
+            'id' => 'tcp-upload-ready-button',
+          ],
+        ],
+      ],
+    ];
+
+    // The window content. A reminder that that first seven columns are passport
+    // data column headers and must be in the order as shown. Show as 1st - 7th.
+    $ordinals = ['st', 'nd', 'rd', 'th', 'th', 'th', 'th'];
+
+    $rows = [];
+    foreach ($column_headers as $i => $column_header) {
+      // Each row is comprises of the ordinal/index, required/optional
+      // pill-shaped header type, the column header, and a check mark.
+      $rows[$i] = [
+        [
+          'data' => [
+            '#markup' => $ordinals[$i] ? ($i + 1) . '<sup>' . $ordinals[$i] . '</sup>' : '-',
+          ],
+        ],
+        [
+          'data' => [
+            '#markup' => '<span class="views-field">
+              <small class="marker">' . $column_header['type'] . '</small></span> ' . $column_header['name'],
+          ],
+        ],
+        ['data' => ['#markup' => '<i class="fa-solid fa-check"></i>']],
+      ];
+    }
+
+    $content['preupload_content'] = [
+      '#type' => 'container',
+      'content' => [
+        'headers_summary_table' => [
+          '#type' => 'table',
+          '#header' => [],
+          '#rows' => $rows,
+          '#attributes' => ['class' => ['tcp-summary-table']],
+          '#allowed_tags' => ['i', 'span', 'small'],
+        ],
+        'content_footer' => [
+          '#type' => 'container',
+          '#attributes' => ['id' => 'tcp-modalwin-footer'],
+        ],
+      ],
+    ];
+
+    return $response->addCommand(new OpenDialogCommand($selector, $window_title, $content, $options));
   }
 
   /**
