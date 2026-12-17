@@ -9,7 +9,6 @@
     attach(context, settings) {
 
       // The button in the modal window that activates after compliance check.
-      // @see src/form/PhenotypesImporterPreuploadCheckForm.php
       once('enable-button-on-scroll', '#tcp-upload-ready-button', context)
         .forEach((button) => {
 
@@ -29,12 +28,16 @@
 
         });
 
-      // Prevent the form from submitting when entering research experiment then
-      // pressing the enter key.
-      once('no-submit-on-enter', '#tcp-field-project', context)
-        .forEach((field_project) => {
+      const containerClass = '.tcp-metadata_field_container';
 
-          field_project.addEventListener('keydown', (event) => {
+      // Research experiment autocomplete field events.
+      const fieldProject = containerClass + ' input[type="text"]';
+
+      once('prevent-submit', fieldProject, context)
+        .forEach((textField) => {
+
+          // On enter key.
+          textField.addEventListener('keydown', (event) => {
             if (event.key == 'Enter') {
               event.preventDefault();
             }

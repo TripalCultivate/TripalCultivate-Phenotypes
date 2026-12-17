@@ -437,7 +437,6 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           'placeholder' => 'Research Experiment e.g., AGILE: Application of Genomic Innovation in the Lentil Economy',
           'autofocus' => 'autofocus',
           'onClick' => 'this.select()',
-          'id' => 'tcp-field-project',
         ],
         '#autocomplete_route_name' => 'tripal_chado.generic_autocomplete',
         '#autocomplete_route_parameters' => [
@@ -470,11 +469,6 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
       $project_id = ChadoProjectAutocompleteController::getPkeyId($project_val) ?? 0;
       $this->metadata_payload['project_id'] = $project_id;
-
-      if ($project_val && $project_id) {
-        $project_genus = $this->service_GenusProject->getGenusOfProject($project_id);
-        $genus_options = empty($project_genus) ? [] : array_combine($project_genus, $project_genus);
-      }
 
       // Field wrapper for genus select element used to position the genus
       // inline with the research experiment autocomplete field.
@@ -542,10 +536,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       // Panel contents:
       // Build the contents of the panels when project and genus have been
       // verified and that the pairing returned genus.
-      $upload_metadata_met = ($project_val && $genus_val && $genus_options) ? TRUE : FALSE;
+      $upload_metadata_met = ($project_val && $genus_val) ? TRUE : FALSE;
 
-      // Update the headers property to include experiment-specific traits.
-      if ($upload_metadata_met) {
+      $storage = $form_state->getStorage();
+      $validation_result = $storage[self::VALIDATION_RESULT]['project_genus_match'] ?? '';
+
+      if ($upload_metadata_met === TRUE && empty($validation_result)) {
+        // Update the headers property to include experiment-specific traits.
         $this->service_PhenoCombo->setExperiment($project_id);
         $exp_pheno_combos = $this->service_PhenoCombo
           ->getAllExperimentPhenoCombos($genus_val, ['format' => 'header']);
@@ -560,12 +557,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
             array_column($this->headers, 'name'),
             $this->plugin_definition['file_types']
           );
-      }
 
-      $storage = $form_state->getStorage();
-      $validation_result = $storage[self::VALIDATION_RESULT]['project_genus_match'] ?? '';
-
-      if ($upload_metadata_met === TRUE && empty($validation_result)) {
         // The column header window contains a button to download a template
         // placed in the footer section of the window. Add a secondary button
         // in the title bar for quick access, regardless where the user is
@@ -859,7 +851,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     // button, and the list of column headers for review.
     $button_note = ($client == 'launchpad')
       ? 'Scroll up/down to review the column headers and activate the Continue button.'
-      : 'Click [X] button to close the window.';
+      : 'Click [X] button to close window.';
 
     $content = [];
 
