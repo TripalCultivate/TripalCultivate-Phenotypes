@@ -30,9 +30,9 @@ use Symfony\Component\HttpFoundation\RequestStack;
 /**
  * Tripal Cultivate Phenotypes Importer.
  *
- * This Tripal importer loads both publish and unpublished phenotypes into
- * phenotype table in the Chado and Drupal databases, representing analyzed
- * and raw phenotypic data, respectively.
+ * This Tripal Importer loads published and unpublished phenotypic data into the
+ * phenotype tables in the Chado and Drupal databases. Published data represents
+ * analyzed phenotypes, while unpublished data represents raw phenotypes.
  */
 #[TripalImporter(
    id: 'trpcultivate-phenotypes-importer',
@@ -152,7 +152,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *
    * @var array
    */
-  protected array $metadata_payload;
+  protected array $metadata_payload = [];
 
   /**
    * The name of the main form wrapper element.
@@ -195,13 +195,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * @param \Drupal\tripal\TripalBackendPublish\PluginManager\TripalBackendPublishManager $publish_manager
    *   Tripal Backend Publish plugin manager.
    * @param \Symfony\Component\HttpFoundation\RequestStack $service_RequestStack
-   *   Drupal Route Match service.
+   *   Drupal Request Stack service.
    * @param \Drupal\Core\Render\Renderer $service_Renderer
    *   The Drupal renderer service.
    * @param \Drupal\trpcultivate_phenotypes\Service\ExperimentPhenoComboService $service_PhenoCombo
    *   PhenoCombo service.
    * @param \Drupal\trpcultivate\Service\TripalCultivateFileTemplateService $service_FileTemplate
-   *   The service used to generate the termplate file.
+   *   The service used to generate the template file.
    * @param \Drupal\trpcultivate\TripalCultivateValidator\TripalCultivateValidatorManager $service_validatorPluginManager
    *   The TripalCultivate validator plugin manager.
    */
@@ -303,7 +303,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   An array of feedback to provide to the user. It summarizes the validation
    *   results reported by the validators in formValidate (i.e. $failures). This
    *   array is keyed by a validation line, which is a string that is associated
-   *   with a line in the validate UI dispalyed to the user. Specifically:
+   *   with a line in the validate UI displayed to the user. Specifically:
    *   - [VALIDATION LINE]:
    *     - 'title': A user-focused message describing the validation that took
    *       place.
@@ -323,28 +323,27 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * {@inheritDoc}
    *
    * Data file import workflow:
-   * On intital page load, the importer checks for the presence of a metadata
+   * On initial page load, the importer checks for the presence of a metadata
    * payload. If none is found, the launchpad interface is displayed to allow
    * user enter the required metadata (research experiment, genus, and etc.).
    *
-   * Before proceeding to file upload, a rediness check modal window prompts the
-   * user to review and verify the column header requirements. The Continue
-   * button submits the metdata provided.
+   * Before proceeding to file upload, a readiness check modal window prompts
+   * the user to review and verify the column header requirements. The Continue
+   * button submits the metadata provided.
    *
-   * Once the importer detects the metadata payload, it grants acces to the file
-   * upload component, allowing user to proceed with the uploading of data file.
+   * Once the importer detects the metadata payload, it grants access to the
+   * file upload component, allowing user to proceed with the uploading of
+   * data file.
    */
   public function form($form, &$form_state) {
 
     $form = parent::form($form, $form_state);
 
     // AJAX library dependencies.
-    $form['#attached']['library'] = [
-      'core/drupal.dialog',
-      'core/drupal.dialog.ajax',
-      'trpcultivate/describe-header-window',
-      'trpcultivate_phenotypes/importer-launchpad',
-    ];
+    $form['#attached']['library'][] = 'core/drupal.dialog';
+    $form['#attached']['library'][] = 'core/drupal.dialog.ajax';
+    $form['#attached']['library'][] = 'trpcultivate/describe-header-window';
+    $form['#attached']['library'][] = 'trpcultivate_phenotypes/importer-launchpad';
 
     // Common components.
     $quicklinks_wrapper = 'quick_links';
@@ -467,7 +466,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#attributes' => ['class' => ['tcp-inline-element']],
       ];
 
-      $genus_val = $form_state->getValue($genus, 0);
+      $genus_val = $form_state->getValue($genus, '');
       $this->metadata_payload[$genus] = $genus_val;
 
       $genus_options = $this->loadDefaultGenusOptions();
@@ -479,6 +478,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#title_display' => 'invisible',
         '#options' => $genus_options,
         '#empty_option' => 'Select a ' . ucfirst($genus),
+        '#empty_value' => '',
         '#default_value' => $genus_val,
         '#element_validate' => [[$this, 'projectGenusValidate']],
         '#states' => [
@@ -517,7 +517,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $form[$main_wrapper][$launchpad_details] = [
         '#type' => 'details',
         '#title' => 'Upload Phenotypes',
-        '#attributes' => ['id' => ['tcp-' . $launchpad_details]],
+        '#attributes' => ['id' => 'tcp-' . $launchpad_details],
         '#open' => TRUE,
         'content' => [
           '#markup' => 'Please enter a Research Experiment and select its corresponding Genus to proceed.',
@@ -546,7 +546,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           ->generateFile(
             $this->pluginDefinition['id'],
             array_column($this->headers, 'name'),
-            $this->plugin_definition['file_types']
+            $this->pluginDefinition['file_types']
           );
 
         // The column header window contains a button to download a template
@@ -600,7 +600,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         // The genus AJAX callback will set the default value of backup field to
         // 1 - create a backup.
         $trigger_el = $form_state->getTriggeringElement()['#name'] ?? '';
-        $backup_val = ($trigger_el == $genus) ? 1 : $backup_val;
+        $backup_val = ($trigger_el === $genus) ? 1 : $backup_val;
         $this->metadata_payload[$backup] = $backup_val;
 
         $form[$main_wrapper][$launchpad_details][$controls_wrapper][$controls_left][$backup] = [
@@ -715,7 +715,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
       $form['import'] = [
         '#type' => 'submit',
-        '#value' => $this->plugin_definition['button_text'],
+        '#value' => $this->pluginDefinition['button_text'],
         '#attributes' => ['class' => ['button--primary']],
       ];
     }
@@ -811,7 +811,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   }
 
   /**
-   * AJAX callback: update and referesh launchpad to build launchpad panels.
+   * AJAX callback: update and refresh launchpad to build launchpad panels.
    */
   public function buildImporterLaunchpadPanels(array &$form, FormStateInterface $form_state) {
 
@@ -835,7 +835,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     // Modal window options.
     $selector = '#tcp-modal-window';
-    $window_title = $this->plugin_definition['label'];
+    $window_title = $this->pluginDefinition['label'];
     $options = ['modal' => TRUE, 'height' => 620, 'width' => 620];
 
     $metadata = $this->metadata_payload;
@@ -844,7 +844,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $data_type_mapping = ['raw' => 'unpublished', 'analyzed' => 'published'];
 
     // The source of the request.
-    $client = $form_state->getTriggeringElement()['#client'];
+    $client = $form_state->getTriggeringElement()['#client'] ?? 'launchpad';
 
     // Modal window setup: a brief friendly reminder, a title with the continue
     // button, and the list of column headers for review.
@@ -919,12 +919,12 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     $rows = [];
     foreach ($this->headers as $i => $column_header) {
-      // Each row is comprises of the ordinal/index, required/optional
-      // pill-shaped header type, the column header, and a check mark.
+      // Each row comprises of the ordinal/index, required/optional pill-shaped
+      // header type, the column header, and a checkmark.
       $rows[$i] = [
         [
           'data' => [
-            '#markup' => $ordinals[$i] ? ($i + 1) . '<sup>' . $ordinals[$i] . '</sup>' : '-',
+            '#markup' => ($ordinals[$i] ?? NULL) ? ($i + 1) . '<sup>' . $ordinals[$i] . '</sup>' : '-',
           ],
         ],
         [
@@ -980,7 +980,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
 
     // No need to display column headers during file upload.
     if ($this->file_upload_access === TRUE) {
-      return;
+      return '';
     }
 
     // Additional notes to the headers.
@@ -992,7 +992,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     // file extension of the template file.
     // File MIME type and delimiter are based on mapping information defined
     // in the validator base and file types validator trait.
-    $file_extensions = $this->plugin_definition['file_types'];
+    $file_extensions = $this->pluginDefinition['file_types'];
 
     // Render the header and notes/lists in a template and use the file link as
     // the value to href attribute of the link to download a template file.
@@ -1093,7 +1093,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   }
 
   /**
-   * Load all oragnism.
+   * Load all distinct organisms.
    *
    * Retrieve all distinct genus for use as default select options in genus
    * select field instead of pulling all configured genus. This is to allow the
@@ -1127,7 +1127,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   protected function stripPkeyIdFromAutocompleteValue(string $value): string {
 
     if ($value) {
-      $value = trim(preg_replace('/\([0-9]\)$/', '', $value));
+      $value = trim(preg_replace('/\(\d+\)$/', '', $value));
     }
 
     return $value;
@@ -1137,8 +1137,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * Decode metadata input payload.
    *
    * @param string $metadata_payload
-   *   A Base64-encoded string representation of a comma-comma separated value
-   *   comprising of the project_id, genus, backup, and data type values.
+   *   A Base64-encoded, comma-separated string containing the project ID,
+   *   genus, backup preference, and data type.
    *   @see Drupal\trpcultivate_phenotypes\Plugin\TripalImporter\TripalCultivatePhenotypesImporter::REQUIRED_METADATA_KEYS
    *
    * @return array
@@ -1147,7 +1147,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *
    * @throws \InvalidArgumentException
    *   - If metadata payload is an empty array.
-   *   - If metadata payload items does not match expected number of items.
+   *   - If metadata payload items do not match expected number of items.
    */
   protected static function decodeMetadataPayload(string $metadata_payload): array {
 
@@ -1169,7 +1169,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $metadata = [];
 
     foreach ($required_metadata_keys as $i => $key) {
-      $metadata[$key] = $raw_metadata[$i];
+      $metadata[$key] = strip_tags($raw_metadata[$i]);
     }
 
     return $metadata;
@@ -1184,7 +1184,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   @see Drupal\trpcultivate_phenotypes\Plugin\TripalImporter\TripalCultivatePhenotypesImporter::REQUIRED_METADATA_KEYS
    *
    * @return array
-   *   A Base64-encoded string representation of a comma-comma separated value
+   *   A Base64-encoded string representation of a comma-separated value
    *   comprising of the project_id, genus, backup, and data type values.
    *
    * @throws \InvalidArgumentException
