@@ -5,6 +5,7 @@ namespace Drupal\Tests\trpcultivate_phenocollect\Kernel\Services;
 use Drupal\Core\Database\Connection;
 use Drupal\Tests\tripal_chado\Kernel\ChadoTestKernelBase;
 use Drupal\tripal_chado\Database\ChadoConnection;
+use Drupal\tripal\Services\TripalLogger;
 use Drupal\trpcultivate_phenocollect\Service\SetupModuleService;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -62,6 +63,13 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
   protected SetupModuleService $service_ModuleSetup;
 
   /**
+   * Tripal Logger log message.
+   *
+   * @var string|null
+   */
+  private string|null $log_message = NULL;
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -73,6 +81,20 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
     // Set database connections.
     $this->chado_connection = $this->createTestSchema(ChadoTestKernelBase::PREPARE_TEST_CHADO);
     $this->drupaldb_connection = $this->container->get('database');
+
+    // Mock Tripal Logger.
+    $mock_logger = $this->getMockBuilder(TripalLogger::class)
+      ->onlyMethods(['notice'])
+      ->getMock();
+
+    $mock_logger->method('notice')
+      ->willReturnCallback(function ($message) {
+        $this->log_message = $message;
+        return NULL;
+      }
+    );
+
+    $this->container->set('tripal.logger', $mock_logger);
 
     $this->service_ModuleSetup = $this->container->get('trpcultivate_phenocollect.setup_module_service');
   }
@@ -129,6 +151,48 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
       $this->service_ModuleSetup->createRawPhenotypeStorage(),
       'Phenotypes collect module setup should return NULL if the raw phenotype storage tables are already setup.'
     );
+
+    $this->assertNull(
+      $this->log_message,
+      'Phenotypes collect module setup should not log a notice for tables already created.'
+    );
+  }
+
+  /**
+   * Test tables do not exist.
+   */
+  public function testTablesDoNotExist() {
+
+    $base_table = 'phenotype';
+    $prop_table = $base_table . 'prop';
+
+    $drupaldb_schema = $this->drupaldb_connection->schema();
+    $pheno_tables = [$base_table, $prop_table];
+
+    $drupaldb_schema_name = $this->drupaldb_connection
+      ->query('SELECT current_schema()')
+      ->fetchField();
+
+    // Remove tables to start.
+    foreach ($pheno_tables as $table) {
+      $this->drupaldb_connection
+        ->query("DROP TABLE IF EXISTS $drupaldb_schema_name.$table");
+
+      $this->assertFalse(
+        $drupaldb_schema->tableExists($table, FALSE),
+        'Table ' . $table . ' should not exists before replication',
+      );
+    }
+
+    // Rebuild the tables.
+    $this->service_ModuleSetup->createRawPhenotypeStorage();
+
+    foreach ($pheno_tables as $table) {
+      $this->assertTrue(
+        $drupaldb_schema->tableExists($table, FALSE),
+        'The Chado ' . $table . ' table was not created',
+      );
+    }
   }
 
 }

@@ -27,7 +27,9 @@ class SetupModuleService {
       $drupaldb_schema = $drupaldb_connection->schema();
 
       // Ensure that tables are not already present in Drupal database schema.
-      if ($drupaldb_schema->tableExists($base_table) && $drupaldb_schema->tableExists($prop_table)) {
+      // Passing FALSE to tableExists() to prevent Drupal from applying table
+      // prefix, since the 2 tables are created using SQL.
+      if ($drupaldb_schema->tableExists($base_table, FALSE) && $drupaldb_schema->tableExists($prop_table, FALSE)) {
         return;
       }
 
