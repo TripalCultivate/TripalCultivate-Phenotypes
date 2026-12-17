@@ -3,6 +3,7 @@
 namespace Drupal\trpcultivate_phenotypes\Plugin\TripalImporter;
 
 use Drupal\Core\Ajax\AjaxResponse;
+use Drupal\Core\Ajax\InvokeCommand;
 use Drupal\Core\Ajax\OpenDialogCommand;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Messenger\Messenger;
@@ -448,9 +449,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           'type_id' => 0,
         ],
         '#ajax' => [
-          'callback' => [$this, 'populateGenusField'],
+          'callback' => [$this, 'autoFocusGenusField'],
           'wrapper' => 'tcp-' . $main_wrapper,
-          'event' => 'autocompleteclose change',
+          'event' => 'autocompleteclose',
           'disable-refocus' => TRUE,
           'speed' => 'slow',
           'effect' => 'none',
@@ -804,11 +805,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   }
 
   /**
-   * AJAX callback: update and referesh launchpad to populate genus field.
+   * AJAX callback: auto-focus genus field.
    */
-  public function populateGenusField(array &$form, FormStateInterface $form_state) {
+  public function autoFocusGenusField(array &$form, FormStateInterface $form_state) {
 
-    return $form[self::MAIN_FORM_WRAPPER];
+    $response = new AjaxResponse();
+
+    return $response->addCommand(new InvokeCommand('.tcp-metadata_field_container select', 'focus'));
   }
 
   /**
