@@ -424,6 +424,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#required' => TRUE,
         '#maxlength' => 255,
         '#default_value' => $project_val,
+        '#element_validate' => [[$this, 'projectGenusValidate']],
         '#title' => 'Research Experiment and Genus ' .
           sprintf(
             $fa_help,
@@ -762,9 +763,9 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    */
   public function projectGenusValidate(array &$element, FormStateInterface $form_state, array &$form): void {
 
-    $triggering_element = $form_state->getTriggeringElement() ?? '';
+    $triggering_el = $form_state->getTriggeringElement()['#name'] ?? '';
 
-    if ($triggering_element && $triggering_element['#name'] == 'genus') {
+    if ($triggering_el === 'project' || $triggering_el === 'genus') {
       $validator = 'project_genus_match';
       $failures = [];
 
@@ -802,12 +803,20 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   }
 
   /**
-   * AJAX callback: auto-focus genus field.
+   * AJAX callback: reset default value and auto-focus genus field.
    */
   public function autoFocusGenusField(array &$form, FormStateInterface $form_state) {
 
     $response = new AjaxResponse();
-    return $response->addCommand(new InvokeCommand('.tcp-metadata_field_container select', 'focus'));
+
+    // The genus select field.
+    $field_select = '.tcp-metadata_field_container select';
+
+    $response
+      ->addCommand(new InvokeCommand($field_select, 'prop', ['selectedIndex', 0]))
+      ->addCommand(new InvokeCommand($field_select, 'focus'));
+
+    return $response;
   }
 
   /**
