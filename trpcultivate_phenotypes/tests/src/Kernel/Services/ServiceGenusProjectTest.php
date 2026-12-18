@@ -2,10 +2,13 @@
 
 namespace Drupal\Tests\trpcultivate_phenotypes\Kernel\Services;
 
+use Drupal\Core\Config\Config;
+use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Tests\tripal_chado\Kernel\ChadoTestKernelBase;
 use Drupal\tripal_chado\Database\ChadoConnection;
 use Drupal\Tests\trpcultivate_phenotypes\Traits\PhenotypeImporterTestTrait;
 use Drupal\tripal\Services\TripalLogger;
+use Drupal\trpcultivate_phenotypes\Service\TripalCultivatePhenotypesGenusProjectService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -84,6 +87,13 @@ class ServiceGenusProjectTest extends ChadoTestKernelBase {
   private string $log_message;
 
   /**
+   * Ontology terms configuration values.
+   *
+   * @var array
+   */
+  protected array $terms = [];
+
+  /**
    * {@inheritdoc}
    */
   protected function setUp(): void {
@@ -116,7 +126,7 @@ class ServiceGenusProjectTest extends ChadoTestKernelBase {
       $this->assertIsNumeric($organism_id, 'Unable to insert genus: ' . $genus);
 
       $this->genus[] = $genus;
-      $this->setOntologyConfig($genus);
+      $this->terms = $this->setOntologyConfig($genus);
     }
 
     // This is not a configured genus.
@@ -448,18 +458,41 @@ class ServiceGenusProjectTest extends ChadoTestKernelBase {
       $project_genus,
       'The return value of getGenusOfProject() method does not match expected value of empty array when project has no set genus.'
     );
+  }
 
-    // Remove all genus configurations to test method returning an empty array.
-    $this->container
-      ->get('config.factory')
-      ->getEditable('trpcultivate_phenotypes.settings')
-      ->delete();
+  /**
+   * Test no configured genus in a project.
+   */
+  public function testProjectHasNoGenusConfigured() {
 
-    $project_genus = $this->service_PhenoGenusProject->getGenusOfProject($project_id);
+    // Remove all genus configurations to test getGenusOfProject() method
+    // returning an empty array due to no genus configured.
+    $config = $this->createMock(Config::class);
+    $config->method('get')
+      ->willReturnCallback(function($key) {
+        return ('trpcultivate.phenotypes.ontology.cvdbon') ? NULL : $this->terms['genus'];
+      });
+
+    $pheno_settings = 'trpcultivate_phenotypes.settings';
+
+    $config_factory = $this->createMock(ConfigFactoryInterface::class);
+    $config_factory->method('get')
+      ->with($pheno_settings)
+      ->willReturn($config);
+
+    $config_factory->method('getEditable')
+      ->with($pheno_settings)
+      ->willReturn($config);
+
+    $genus_project = new TripalCultivatePhenotypesGenusProjectService(
+      $config_factory,
+      $this->chado_connection,
+      $this->container->get('tripal.logger')
+    );
 
     $this->assertSame(
       [],
-      $project_genus,
+      $genus_project->getGenusOfProject($this->project),
       'The return value of getGenusOfProject() method does not match expected value of empty array when there is no configured genus.'
     );
   }
