@@ -97,6 +97,8 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
     $this->container->set('tripal.logger', $mock_logger);
 
     $this->service_ModuleSetup = $this->container->get('trpcultivate_phenocollect.setup_module_service');
+
+    $this->container->get('module_handler')->loadInclude('trpcultivate_phenocollect', 'install');
   }
 
   /**
@@ -159,15 +161,15 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
   }
 
   /**
-   * Test tables do not exist.
+   * Test phenotype tables do not exist.
    */
   public function testTablesDoNotExist() {
 
     $base_table = 'phenotype';
     $prop_table = $base_table . 'prop';
+    $pheno_tables = [$base_table, $prop_table];
 
     $drupaldb_schema = $this->drupaldb_connection->schema();
-    $pheno_tables = [$base_table, $prop_table];
 
     $drupaldb_schema_name = $this->drupaldb_connection
       ->query('SELECT current_schema()')
@@ -180,7 +182,7 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
 
       $this->assertFalse(
         $drupaldb_schema->tableExists($table, FALSE),
-        'Table ' . $table . ' should not exists before replication',
+        'The Chado table ' . $table . ' should not exist before replication.',
       );
     }
 
@@ -190,9 +192,23 @@ class ServiceModuleUpdatesTest extends ChadoTestKernelBase {
     foreach ($pheno_tables as $table) {
       $this->assertTrue(
         $drupaldb_schema->tableExists($table, FALSE),
-        'The Chado ' . $table . ' table was not created',
+        'The Chado ' . $table . ' table was not created.',
       );
     }
+
+    $this->log_message = NULL;
+
+    // Check that existing phenotype storage do not have their tables recreated
+    // by the update hook.
+    $this->assertNull(
+      trpcultivate_phenocollect_update_10001(),
+      'Phenotypes collect module setup should return NULL if the raw phenotype storage tables are already setup.'
+    );
+
+    $this->assertNull(
+      $this->log_message,
+      'Phenotypes collect module setup should not log a notice for tables already created.'
+    );
   }
 
 }
