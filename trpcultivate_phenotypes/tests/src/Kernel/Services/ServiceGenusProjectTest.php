@@ -448,6 +448,20 @@ class ServiceGenusProjectTest extends ChadoTestKernelBase {
       $project_genus,
       'The return value of getGenusOfProject() method does not match expected value of empty array when project has no set genus.'
     );
+
+    // Remove all genus configurations to test method returning an empty array.
+    $this->container
+      ->get('config.factory')
+      ->getEditable('trpcultivate_phenotypes.settings')
+      ->delete();
+
+    $project_genus = $this->service_PhenoGenusProject->getGenusOfProject($project_id);
+
+    $this->assertSame(
+      [],
+      $project_genus,
+      'The return value of getGenusOfProject() method does not match expected value of empty array when there is no configured genus.'
+    );
   }
 
 }
