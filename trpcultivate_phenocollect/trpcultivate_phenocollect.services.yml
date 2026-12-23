@@ -1,0 +1,4 @@
+# TripalCultivate Raw Phenotypes Services.
+services:
+  trpcultivate_phenocollect.setup_module_service:
+    class: 'Drupal\trpcultivate_phenocollect\Service\SetupModuleService'

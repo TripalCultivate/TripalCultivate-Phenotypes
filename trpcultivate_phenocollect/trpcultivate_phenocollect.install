@@ -1,0 +1,29 @@
+<?php
+
+use Drupal\trpcultivate_phenocollect\Service\SetupModuleService;
+
+/**
+ * @file
+ * Defines hooks during install of Tripal Cultivate Phenotypes - Collect.
+ */
+
+/**
+ * Implements hook_install().
+ */
+function trpcultivate_phenocollect_install() {
+
+  // Create storage for unpublished (raw) phenotypes by mirroring Chado tables
+  // phenotype and phenotypeprop into Drupal database schema (public).
+  SetupModuleService::createRawPhenotypeStorage();
+}
+
+/**
+ * Implements hook_update_N().
+ *
+ * Create storage for unpublished (raw) phenotypes by mirroring Chado tables
+ * phenotype and phenotypeprop into Drupal database schema (public).
+ */
+function trpcultivate_phenocollect_update_10001() {
+
+  SetupModuleService::createRawPhenotypeStorage();
+}
