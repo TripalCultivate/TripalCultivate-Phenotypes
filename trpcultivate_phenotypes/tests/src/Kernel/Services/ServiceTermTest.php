@@ -258,7 +258,7 @@ class ServiceTermTest extends ChadoTestKernelBase {
           'db.name' => 'null',
           'dbxref.accession' => 'null',
         ],
-        'location',
+        'experiment_group',
         [
           'is_saved' => TRUE,
         ],

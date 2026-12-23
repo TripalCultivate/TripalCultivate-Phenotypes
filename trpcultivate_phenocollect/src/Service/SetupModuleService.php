@@ -2,6 +2,8 @@
 
 namespace Drupal\trpcultivate_phenocollect\Service;
 
+use Drupal\trpcultivate_phenotypes\Service\SetupModuleService as ServiceSetupModuleService;
+
 /**
  * Service class for setup module functions.
  */
@@ -48,6 +50,25 @@ class SetupModuleService {
 
         $tripal_logger
           ->notice('The relation ' . $table . ' has been created in schema ' . $drupaldb_schema_name);
+      }
+    }
+
+    // Ensure that the replicate has fields applied by alter Chado table update.
+    foreach (ServiceSetupModuleService::CHADO_COLUMNS as $spec) {
+      $schema = $spec['schema'];
+      $table = $spec['table'];
+      $column = $spec['column'];
+
+      if (!$drupaldb_schema->fieldExists($table, $column)) {
+        $drupaldb_schema->addField($table, $column, $schema);
+      }
+
+      $references = $spec['references'];
+
+      if ($drupaldb_schema->constraintExists($table, $column) && is_array($references)) {
+        $drupaldb_connection->query('ALTER TABLE {1:' . $table . '}
+          ADD CONSTRAINT ' . $table . '_' . $column . '_fkey FOREIGN key(' . $column . ')
+          REFERENCES {1:' . $references['table'] . '} (' . $references['column'] . ')');
       }
     }
   }
