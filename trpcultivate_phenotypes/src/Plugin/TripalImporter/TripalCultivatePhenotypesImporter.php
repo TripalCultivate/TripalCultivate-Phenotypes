@@ -5,6 +5,7 @@ namespace Drupal\trpcultivate_phenotypes\Plugin\TripalImporter;
 use Drupal\Core\Ajax\AjaxResponse;
 use Drupal\Core\Ajax\InvokeCommand;
 use Drupal\Core\Ajax\OpenDialogCommand;
+use Drupal\Core\Entity\EntityTypeManager;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Messenger\Messenger;
 use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
@@ -198,6 +199,8 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   Drupal Request Stack service.
    * @param \Drupal\Core\Render\Renderer $service_Renderer
    *   The Drupal renderer service.
+   * @param Drupal\Core\Entity\EntityTypeManager $service_EntityTypeManager
+   *   The entity type manager.
    * @param \Drupal\trpcultivate_phenotypes\Service\ExperimentPhenoComboService $service_PhenoCombo
    *   PhenoCombo service.
    * @param \Drupal\trpcultivate\Service\TripalCultivateFileTemplateService $service_FileTemplate
@@ -217,6 +220,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     protected AccountProxyInterface $service_UserAccount,
     protected RequestStack $service_RequestStack,
     protected Renderer $service_Renderer,
+    protected EntityTypeManager $service_EntityTypeManager,
     protected ExperimentPhenoComboService $service_PhenoCombo,
     protected TripalCultivateFileTemplateService $service_FileTemplate,
     protected TripalCultivateValidatorManager $service_validatorPluginManager,
@@ -253,6 +257,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $container->get('current_user'),
       $container->get('request_stack'),
       $container->get('renderer'),
+      $container->get('entity_type.manager'),
       $container->get('trpcultivate_phenotypes.pheno_combo'),
       $container->get('trpcultivate.template_generator'),
       $container->get('plugin.manager.trpcultivate_validator'),
@@ -901,12 +906,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       // Build metadata summary without option to change values.
       $form[$main_wrapper]['metadata_summary'] = [
         '#type' => 'container',
-        '#attributes' => ['class' => 'tcp-' . $metadata_field_container],
+        '#attributes' => ['class' => ['tcp-' . $metadata_field_container]],
         'content' => $this->buildMetadataInputSummary(),
       ];
 
       $form['import'] = [
         '#type' => 'submit',
+        '#name' => 'import',
         '#value' => $this->pluginDefinition['button_text'],
         '#attributes' => ['class' => ['button--primary']],
       ];
@@ -947,10 +953,15 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     $form_state_values = $form_state->getValues();
     $form_values = $form_state_values;
 
+    $trigger_el = $form_state->getTriggeringElement()['#name'] ?? '';
+    if ($trigger_el !== 'import') {
+      return;
+    }
+
     $file_id = $form_values['file_upload'];
 
     // Load our file object.
-    $file = $this->service_entityTypeManager->getStorage('file')->load($file_id);
+    $file = $this->service_EntityTypeManager->getStorage('file')->load($file_id);
 
     // Get the mime type which is used to validate the file and
     // split the rows.
