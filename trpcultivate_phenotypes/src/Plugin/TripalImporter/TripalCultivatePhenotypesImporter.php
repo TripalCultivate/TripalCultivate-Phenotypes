@@ -21,6 +21,11 @@ use Drupal\tripal\TripalImporter\Attribute\TripalImporter;
 use Drupal\tripal_chado\Controller\ChadoProjectAutocompleteController;
 use Drupal\tripal_chado\Database\ChadoConnection;
 use Drupal\tripal_chado\TripalImporter\ChadoImporterBase;
+use Drupal\trpcultivate\Plugin\Validators\EmptyCell;
+use Drupal\trpcultivate\Plugin\Validators\GermplasmNameExists;
+use Drupal\trpcultivate\Plugin\Validators\ValidDataFile;
+use Drupal\trpcultivate\Plugin\Validators\ValidDelimitedFile;
+use Drupal\trpcultivate\Plugin\Validators\ValidHeaders;
 use Drupal\trpcultivate\Service\TripalCultivateFileTemplateService;
 use Drupal\trpcultivate\TripalCultivateValidator\TripalCultivateValidatorManager;
 use Drupal\trpcultivate_phenotypes\Plugin\Validators\ProjectGenusMatch;
@@ -74,6 +79,13 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * @var array
    */
   private array $headers = [];
+
+  /**
+   * Expected column settings.
+   *
+   * @var array
+   */
+  private array $expected_columns;
 
   /**
    * Headers required by this importer.
@@ -187,7 +199,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    *   The plugin implementation definition.
    * @param \Drupal\tripal_chado\Database\ChadoConnection $chado_connection
    *   The connection to the Chado database.
-   * @param \Drupal\Core\Messenger\Messenger $messenger
+   * @param \Drupal\Core\Messenger\Messenger $service_Messenger
    *   The Drupal Messenger service.
    * @param \Drupal\tripal\Services\TripalLogger $tripal_logger
    *   Tripal Logger service.
@@ -213,7 +225,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
     string $plugin_id,
     mixed $plugin_definition,
     protected ChadoConnection $chado_connection,
-    Messenger $messenger,
+    protected Messenger $service_Messenger,
     TripalLogger $tripal_logger,
     TripalFileRetriever $file_retriever,
     TripalBackendPublishManager $publish_manager,
@@ -231,7 +243,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       $plugin_id,
       $plugin_definition,
       $chado_connection,
-      $messenger,
+      $service_Messenger,
       $tripal_logger,
       $file_retriever,
       $publish_manager,
@@ -641,7 +653,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           'type_id' => 0,
         ],
         '#ajax' => [
-          'callback' => [$this, 'autoFocusGenusField'],
+          'callback' => [static::class, 'autoFocusGenusField'],
           'wrapper' => 'tcp-' . $main_wrapper,
           'event' => 'autocompleteclose',
           'disable-refocus' => TRUE,
@@ -684,7 +696,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
           ],
         ],
         '#ajax' => [
-          'callback' => [$this, 'buildImporterLaunchpadPanels'],
+          'callback' => [static::class, 'buildImporterLaunchpadPanels'],
           'wrapper' => 'tcp-' . $main_wrapper,
           'event' => 'change',
           'disable-refocus' => TRUE,
@@ -810,7 +822,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
             'onclick' => 'if (!this.checked && !confirm(\'Are you sure you want to turn this off?\')) { this.checked = true; }',
           ],
           '#ajax' => [
-            'callback' => [$this, 'captureMetadataInput'],
+            'callback' => [static::class, 'captureMetadataInput'],
             'event' => 'change',
             'wrapper' => 'tcp-' . $controls_wrapper,
             'progress' => [],
@@ -848,7 +860,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
             'analyzed' => 'Published',
           ],
           '#ajax' => [
-            'callback' => [$this, 'captureMetadataInput'],
+            'callback' => [static::class, 'captureMetadataInput'],
             'event' => 'change',
             'wrapper' => 'tcp-' . $controls_wrapper,
             'progress' => [],
@@ -897,7 +909,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#prefix' => '&nbsp;&nbsp;&nbsp;&nbsp;',
         '#client' => 'file_upload',
         '#ajax' => [
-          'callback' => [$this, 'launchModalWindow'],
+          'callback' => [static::class, 'launchModalWindow'],
           'event' => 'click',
           'progress' => [],
         ],
@@ -908,6 +920,16 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
         '#type' => 'container',
         '#attributes' => ['class' => ['tcp-' . $metadata_field_container]],
         'content' => $this->buildMetadataInputSummary(),
+      ];
+
+      $form['project'] = [
+        '#type' => 'hidden',
+        '#value' => $metadata['project_id'],
+      ];
+
+      $form['genus'] = [
+        '#type' => 'hidden',
+        '#value' => $metadata['genus'],
       ];
 
       $form['import'] = [
@@ -1207,7 +1229,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   /**
    * AJAX callback: reset default value and auto-focus genus field.
    */
-  public function autoFocusGenusField(array &$form, FormStateInterface $form_state) {
+  public static function autoFocusGenusField(array &$form, FormStateInterface $form_state) {
 
     $response = new AjaxResponse();
 
@@ -1224,7 +1246,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   /**
    * AJAX callback: update and refresh launchpad to build launchpad panels.
    */
-  public function buildImporterLaunchpadPanels(array &$form, FormStateInterface $form_state) {
+  public static function buildImporterLaunchpadPanels(array &$form, FormStateInterface $form_state) {
 
     return $form[self::MAIN_FORM_WRAPPER];
   }
@@ -1232,7 +1254,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   /**
    * AJAX callback: capture metadata input.
    */
-  public function captureMetadataInput(array &$form, FormStateInterface $form_state) {
+  public static function captureMetadataInput(array &$form, FormStateInterface $form_state) {
 
     return $form[self::MAIN_FORM_WRAPPER]['launchpad_details']['controls_wrapper'];
   }
