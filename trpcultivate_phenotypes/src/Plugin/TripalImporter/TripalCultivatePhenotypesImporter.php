@@ -278,6 +278,76 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   public function configureValidators(array $form_values, string $file_mime_type) {
 
     $validators = [];
+
+    // Make the header columns into a simplified array for easy reference:
+    // - Keyed by the column header name.
+    // - Values are the column header's position in the $headers property (ie.
+    //   its index if we assume no keys were assigned).
+    $header_index = [];
+    $headers = $this->headers;
+    foreach ($headers as $i => $column_details) {
+      $header_index[$column_details['name']] = $i;
+    }
+
+    // -----------------------------------------------------
+    // File level
+    // - File exists and is the expected type
+    $instance = $this->service_validatorPluginManager->createInstance('valid_data_file');
+    // Set supported mime-types using the valid file extensions (file_types) as
+    // defined in the annotation for this importer on line 25.
+    $supported_file_extensions = $this->plugin_definition['file_types'];
+    $instance->setSupportedMimeTypes($supported_file_extensions);
+    $validators['file']['valid_data_file'] = $instance;
+
+    // -----------------------------------------------------
+    // Raw row level
+    // - File rows are properly delimited
+    $instance = $this->service_validatorPluginManager->createInstance('valid_delimited_file');
+    // Count the number of columns and configure it for this validator. We want
+    // this number to be strict = FALSE, thus extra columns are allowed.
+    $num_columns = count($this->headers);
+    $instance->setExpectedColumns($num_columns, FALSE);
+    $this->expected_columns = $instance->getExpectedColumns();
+    // Set the MIME type of this input file.
+    $instance->setFileMimeType($file_mime_type);
+    $validators['raw-row']['valid_delimited_file'] = $instance;
+
+    // -----------------------------------------------------
+    // Header Level
+    // - All column headers match expected header format
+    $instance = $this->service_validatorPluginManager->createInstance('valid_headers');
+    // Use our $headers property to configure what we expect for a header in the
+    // input file.
+    $instance->setHeaders($this->headers);
+    // Configure the expected number of columns and set it to be strict.
+    $instance->setExpectedColumns($num_columns, FALSE);
+    $validators['header-row']['valid_header'] = $instance;
+
+    // -----------------------------------------------------
+    // Data Row Level
+    // - All data row cells in columns 0, 1, 2, 3, 4, 5, 6 are not empty
+    $instance = $this->service_validatorPluginManager->createInstance('empty_cell');
+    $indices = [
+      $header_index['Germplasm Name'],
+      $header_index['Sample Name'],
+      $header_index['Group'],
+      $header_index['Experimental Unit'],
+      $header_index['Replicate'],
+      $header_index['Timepoint'],
+      $header_index['Treatment'],
+    ];
+    $instance->setIndices($indices);
+    $validators['data-row']['empty_cell'] = $instance;
+    // - All germplasm names exist in the database
+    $instance = $this->service_validatorPluginManager->createInstance('germplasm_name_exists');
+    $indices = [
+      $header_index['Germplasm Name'],
+    ];
+    $instance->setIndices($indices);
+    $instance->setLogger($this->logger);
+    $instance->setGenus($form_values['genus']);
+    $validators['data-row']['germplasm_name_exists'] = $instance;
+
     return $validators;
   }
 
@@ -316,6 +386,127 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
   public function processValidationMessages($failures) {
 
     $messages = [];
+
+    $messages = [
+      'valid_data_file' => [
+        'title' => 'File is valid and not empty',
+        'status' => 'todo',
+        'details' => '',
+      ],
+      'valid_delimited_file' => [
+        'title' => 'Lines are properly delimited',
+        'status' => 'todo',
+        'details' => '',
+      ],
+      'valid_header' => [
+        'title' => 'File has all of the column headers expected',
+        'status' => 'todo',
+        'details' => '',
+      ],
+      'empty_cell' => [
+        'title' => 'Required cells contain a value',
+        'status' => 'todo',
+        'details' => '',
+      ],
+      'germplasm_name_exists' => [
+        'title' => 'Germplasm exist(s) in the database',
+        'status' => 'todo',
+        'details' => '',
+      ],
+    ];
+
+    $header_names = array_column($this->headers, 'name');
+
+    // A flag to indicate whether any data row level validation can be set to
+    // pass or remains as 'todo' if there are no failures at that stage. This is
+    // because we don't want to mislead the user to think all data rows pass
+    // validation if there are raw rows that failed, since they haven't been
+    // looked at yet by data row validators.
+    $raw_row_failed = FALSE;
+
+    // ValidDataFile.
+    $validator_name = 'valid_data_file';
+    if (array_key_exists($validator_name, $failures)) {
+      if (!empty($failures[$validator_name])) {
+        $messages[$validator_name]['status'] = 'fail';
+        $messages[$validator_name]['details'] = ValidDataFile::processItemWithSimpleList($failures[$validator_name]);
+      }
+      else {
+        $messages[$validator_name]['status'] = 'pass';
+      }
+    }
+
+    // ValidDelimitedFile.
+    $validator_name = 'valid_delimited_file';
+    if (array_key_exists($validator_name, $failures)) {
+      if (!empty($failures[$validator_name])) {
+        // Set this flag so that data row-level validation doesn't pass.
+        $raw_row_failed = TRUE;
+        $messages[$validator_name]['status'] = 'fail';
+
+        $metadata = [
+          'strict_flag' => $this->expected_columns['strict'],
+          'number_of_columns' => $this->expected_columns['number_of_columns'],
+        ];
+        $messages[$validator_name]['details'] = ValidDelimitedFile::processListWithDescribedTable($failures[$validator_name], $metadata);
+      }
+      else {
+        $messages[$validator_name]['status'] = 'pass';
+      }
+    }
+
+    // ValidHeaders.
+    $validator_name = 'valid_header';
+    if (array_key_exists($validator_name, $failures)) {
+      if (!empty($failures[$validator_name])) {
+        $messages[$validator_name]['status'] = 'fail';
+
+        $metadata = [
+          'column_headers' => $header_names,
+        ];
+        $messages[$validator_name]['details'] = ValidHeaders::processListWithDescribedTable($failures[$validator_name], $metadata);
+      }
+      else {
+        $messages[$validator_name]['status'] = 'pass';
+      }
+    }
+
+    // EmptyCell.
+    $validator_name = 'empty_cell';
+    if (array_key_exists($validator_name, $failures)) {
+      if (!empty($failures[$validator_name])) {
+        $messages[$validator_name]['status'] = 'fail';
+
+        $metadata = [
+          'column_headers' => $header_names,
+        ];
+        $messages[$validator_name]['details'] = EmptyCell::processListWithDescribedTable($failures[$validator_name], $metadata);
+      }
+      // Only pass if raw row validation didn't fail.
+      elseif (!$raw_row_failed) {
+        $messages[$validator_name]['status'] = 'pass';
+      }
+      // Otherwise, leave status as 'todo' since 1+ raw rows failed.
+    }
+
+    // GermplasmNameExists.
+    $validator_name = 'germplasm_name_exists';
+    if (array_key_exists($validator_name, $failures)) {
+      if (!empty($failures[$validator_name])) {
+        $messages[$validator_name]['status'] = 'fail';
+
+        $metadata = [
+          'column_headers' => [$header_names[0]],
+        ];
+        $messages[$validator_name]['details'] = GermplasmNameExists::processListWithDescribedTable($failures[$validator_name], $metadata);
+      }
+      // Only pass if raw row validation didn't fail.
+      elseif (!$raw_row_failed) {
+        $messages[$validator_name]['status'] = 'pass';
+      }
+      // Otherwise, leave status as 'todo' since 1+ raw rows failed.
+    }
+
     return $messages;
   }
 
@@ -753,6 +944,206 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
    * {@inheritdoc}
    */
   public function formValidate($form, &$form_state) {
+    $form_state_values = $form_state->getValues();
+    $form_values = $form_state_values;
+
+    $file_id = $form_values['file_upload'];
+
+    // Load our file object.
+    $file = $this->service_entityTypeManager->getStorage('file')->load($file_id);
+
+    // Get the mime type which is used to validate the file and
+    // split the rows.
+    $file_mime_type = $file->getMimeType();
+
+    // Configure the validators.
+    $validators = $this->configureValidators($form_values, $file_mime_type);
+
+    // A FLAG to keep track if any validator fails.
+    // We will only continue to the next input-type if all validators of
+    // the current input-type pass.
+    $failed_validator = FALSE;
+
+    // Keep track of failed items. This is a nested array keyed
+    // as follows:
+    // - The unique name of a validator instance, which maps to the
+    //   second level of the $validators array.
+    //   - For row-level input-type validators, this is further keyed by
+    //     the row number that the failure for this validator
+    //     instance occurred.
+    // The value (level 1 for non row-level validators, level 2 for
+    // row-level validators) is the validation results array returned by
+    // the validator.
+    $failures = [];
+
+    // Perform other validation level if the previous level did not find
+    // any issues with input vlues.
+    if ($failed_validator === FALSE) {
+      // *****************************************************************
+      // File Validation
+      // *****************************************************************
+      foreach ($validators['file'] as $validator_name => $validator) {
+        // Set failures for this validator name to an empty array to
+        // signal that this validator has been run.
+        $failures[$validator_name] = [];
+        $result = $validator->validateFile($file_id);
+
+        // Check if validation failed and save the results if it did.
+        if (array_key_exists('valid', $result) && $result['valid'] === FALSE) {
+          $failed_validator = TRUE;
+          $failures[$validator_name] = $result;
+        }
+      }
+    }
+
+    // Check if any previous validators failed before moving on to the
+    // next input-type validation.
+    if ($failed_validator === FALSE) {
+      // Open and read file in this uri.
+      $file_uri = $file->getFileUri();
+      $handle = fopen($file_uri, 'r');
+
+      // Line counter.
+      $line_no = 0;
+
+      // Begin column and row validation.
+      while (!feof($handle)) {
+        // This valirable will indicate if the validator has failed. It is
+        // set to FALSE for every row to indicate that the line is valid
+        // to start with, then execute the tests below to prove otherwise.
+        $row_has_failed = FALSE;
+
+        // Current row.
+        $line = fgets($handle);
+        $line_no++;
+        // Skip this line if its empty, but line numbers should
+        // remain accurate.
+        if (empty(trim($line))) {
+          continue;
+        }
+
+        // ***************************************************************
+        // Raw Row Validation
+        // ***************************************************************
+        foreach ($validators['raw-row'] as $validator_name => $validator) {
+          // Set failures for this validator name to an empty array to
+          // signal that this validator has been run.
+          if (!array_key_exists($validator_name, $failures)) {
+            $failures[$validator_name] = [];
+          }
+
+          $result = $validator->validateRawRow($line);
+
+          // Check if validation failed and save the results if it did.
+          if (array_key_exists('valid', $result) && $result['valid'] === FALSE) {
+            $row_has_failed = TRUE;
+            $failures[$validator_name][$line_no] = $result;
+          }
+        }
+
+        // If any row-row validators failed, skip further validation and
+        // move on to the next row in the data file.
+        if ($row_has_failed === TRUE) {
+          $failed_validator = TRUE;
+          continue;
+        }
+
+        // ***************************************************************
+        // Header Row Validation
+        // ***************************************************************
+        if ($line_no == 1) {
+          // Split line into an array of values.
+          $header_row = ImportValidationHelper::splitRowIntoColumns($line, $file_mime_type);
+
+          foreach ($validators['header-row'] as $validator_name => $validator) {
+            // Set failures for this validator name to an empty array to
+            // signal that this validator has been run.
+            if (!array_key_exists($validator_name, $failures)) {
+              $failures[$validator_name] = [];
+            }
+
+            $result = $validator->validateRow($header_row);
+
+            // Check if validation failed and save the results if it did.
+            if (array_key_exists('valid', $result) && $result['valid'] === FALSE) {
+              $row_has_failed = TRUE;
+              $failures[$validator_name] = $result;
+            }
+          }
+
+          // If any header-row validators failed, skip validation of the
+          // data rows.
+          if ($row_has_failed === TRUE) {
+            $failed_validator = TRUE;
+            break;
+          }
+        }
+
+        // ***************************************************************
+        // Data Row Validation
+        // ***************************************************************
+        elseif ($line_no > 1) {
+          // Split line into an array using the delimiter supported by
+          // this importer when it was configured.
+          $data_row = ImportValidationHelper::splitRowIntoColumns($line, $file_mime_type);
+
+          // Call each validator on this row of the file.
+          foreach ($validators['data-row'] as $validator_name => $validator) {
+            // Set failures for this validator name to an empty array to
+            // signal that this validator has been run, but ONLY if it
+            // doesn't exist. (ie. this validator may have already failed
+            // on a previous row, so we don't want to overwrite previous
+            // validation failures.)
+            if (!array_key_exists($validator_name, $failures)) {
+              $failures[$validator_name] = [];
+            }
+            $result = $validator->validateRow($data_row);
+            // Check if validation failed.
+            if (array_key_exists('valid', $result) && $result['valid'] === FALSE) {
+              $row_has_failed = TRUE;
+              $failed_validator = TRUE;
+              $failures[$validator_name][$line_no] = $result;
+            }
+          }
+        }
+      }
+
+      // Close the file.
+      fclose($handle);
+    }
+
+    $validation_feedback = $this->processValidationMessages($failures);
+
+    // Save all validation results in Drupal storage to create a
+    // summary report.
+    $storage = $form_state->getStorage();
+    $storage[self::VALIDATION_RESULT] = $validation_feedback;
+    $form_state->setStorage($storage);
+
+    // Check if the $validation_feedback contains 'fail' or 'todo' status.
+    // If either is found, prevent form submission.
+    $submit_form = TRUE;
+
+    foreach ($validation_feedback as $feedback_item) {
+      if ($feedback_item['status'] == 'todo' || $feedback_item['status'] == 'fail') {
+        $submit_form = FALSE;
+
+        // No need to inspect other validators, a single instance of
+        // fail/todo is sufficient to prevent form submission.
+        break;
+      }
+    }
+
+    if ($submit_form === FALSE) {
+      // Provide a general error message indicating that input values
+      // and/or the data file may contain one or more errors.
+      $this->service_Messenger
+        ->addError($this->t('Your file import was not successful. Please check the Validation Result Window for errors and try again.'));
+
+      // Prevent this form from submitting and reload form with all the
+      // validation failures in the storage system.
+      $form_state->setRebuild(TRUE);
+    }
   }
 
   /**
