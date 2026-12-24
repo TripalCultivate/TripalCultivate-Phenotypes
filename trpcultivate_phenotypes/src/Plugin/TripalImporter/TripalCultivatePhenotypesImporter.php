@@ -710,7 +710,7 @@ class TripalCultivatePhenotypesImporter extends ChadoImporterBase implements Con
       // Build metadata summary without option to change values.
       $form[$main_wrapper]['metadata_summary'] = [
         '#type' => 'container',
-        '#attributes' => ['class' => 'tcp-' . $metadata_field_container],
+        '#attributes' => ['class' => ['tcp-' . $metadata_field_container]],
         'content' => $this->buildMetadataInputSummary(),
       ];
 
